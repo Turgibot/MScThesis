@@ -1,0 +1,94 @@
+\chapter{Dataset Gap, Construction, and Shared Representation}
+\label{chap:dataset}
+
+The previous chapters motivate ETA as a graph, route, and temporal prediction problem. This chapter explains why a new dataset representation was required and how the two datasets used in the thesis were constructed around that representation. The goal is not to present a dataset-generation application as the thesis contribution. The software is supporting infrastructure. The scientific issue is that the model needs data in a form that public ETA resources rarely provide: road topology, vehicle-level dynamics, explicit route context, temporal snapshots, and aligned remaining-time labels.
+
+\section{Data Requirements for Route-Aware ETA}
+\label{sec:data-requirements}
+
+An ETA model receives information at a time $t$ and predicts the remaining travel time of a vehicle. For a route-aware graph model, the data must expose several kinds of information at the same time:
+
+\begin{enumerate}
+    \item \textbf{Road topology}: the directed road network, including junctions, road segments, lengths, connectivity, and stable attributes such as speed limits or lane counts.
+    \item \textbf{Vehicle state}: the active vehicles at time $t$, including position, speed, acceleration, current road segment, and destination or progress information.
+    \item \textbf{Route context}: the planned or reconstructed remaining path of each vehicle, represented as a sequence or set of road edges.
+    \item \textbf{Traffic dynamics}: time-varying road and vehicle features, such as road occupancy, average speed, density, demand, and local interaction relations.
+    \item \textbf{Temporal history}: a sequence of recent graph snapshots, not only a single observation, so that the model can infer congestion trends.
+    \item \textbf{ETA labels}: for every supervised vehicle instance, the remaining time to arrival, aligned with the feature snapshot.
+\end{enumerate}
+
+Most public datasets provide only a subset of this list. Trajectory datasets contain individual movement traces, but usually not planned routes or dense traffic state. Sensor datasets contain graph-indexed time series, but the observations are tied to fixed sensors and not to individual vehicle trips. Routing and navigation companies have route-aware datasets internally, but those datasets are not generally available for reproducible academic evaluation. This mismatch is the practical reason for constructing the datasets used in this thesis.
+
+\section{Why a Graph Representation}
+\label{sec:data-why-graph}
+
+A graph representation is used because the road system is already a graph. Junctions define connection points; directed road segments define possible movement; vehicles occupy and traverse these segments. A tabular trip representation can store origin, destination, time, and duration, but it loses the relational structure through which traffic effects propagate. A pure trajectory sequence can store where a vehicle moved, but it does not directly expose the road graph or the traffic context around the vehicle.
+
+In the proposed representation, the static layer contains the road infrastructure, while the dynamic layer contains moving vehicles and temporary relations. Static road edges preserve the legal and physical movement structure. Dynamic vehicle nodes allow ETA to be predicted for individual vehicles rather than for aggregate sensors. Dynamic edges represent local interactions, such as vehicle-to-road or vehicle-to-vehicle context, that change as vehicles move. This lets the representation express both stable topology and changing traffic state.
+
+The same design also supports ablation. If the thesis claims that route context or temporal context matters, those components must be removable. A graph snapshot representation makes it possible to define variants that contain only the static graph, variants with dynamic vehicle relations, variants with route features, variants with temporal history, and the full model with all components. The dataset representation is therefore tied directly to the experimental design.
+
+\section{Why SUMO Simulation Was Necessary}
+\label{sec:data-why-sumo}
+
+The SUMO simulation dataset was created because no suitable open benchmark provided all required ingredients. SUMO is a microscopic traffic simulator: it tracks individual vehicles, road networks, routes, positions, speeds, and arrival events over time~\cite{SUMO2018}. This makes it possible to construct a fully observed ETA dataset in which every label and route is known by design.
+
+Simulation provides four advantages for this thesis.
+
+First, it provides \emph{observability}. For each vehicle, the simulation exposes the planned route, current edge, speed, position, and eventual arrival time. These fields are difficult to obtain together from public real-world data, where a GPS trace often shows where a taxi drove but not the route selected at departure or the full traffic state around it.
+
+Second, it provides \emph{control}. Traffic demand, network topology, vehicle classes, zone structure, and sampling frequency can be fixed and documented. This matters for ablation studies because the model variants should be compared under the same traffic conditions.
+
+Third, it provides \emph{dense temporal snapshots}. The simulator can be sampled at regular intervals, producing graph time series suitable for temporal learning. This supports the thesis question about whether temporal context improves ETA prediction beyond a single graph snapshot.
+
+Fourth, it provides a clean setting for \emph{route-aware evaluation}. Because each vehicle route is known, route features can be included or removed without ambiguity. The route-aware and non-route-aware model variants therefore differ in a controlled way.
+
+The limitation is equally important: simulation is not real traffic. A model that succeeds only on synthetic data may exploit simulator-specific regularities. This is why the thesis does not rely on SUMO alone. SUMO supplies the controlled domain needed to study the representation and ablations; Porto-G supplies the real-trajectory domain needed to test whether the same representation remains useful outside the simulator.
+
+\section{Why Porto Was Chosen}
+\label{sec:data-why-porto}
+
+The Porto taxi trajectory dataset was chosen because it is public, large, and widely used in ETA research~\cite{moreira2013porto}. It contains taxi trips from Porto, Portugal, over approximately one year, and it has been used by trajectory-native ETA models such as DeepTTE and MetaTTE~\cite{deepTTE2018,wang2022metatte}. This gives the thesis a real-world source with an established comparison context.
+
+Porto is not a perfect match for the desired route-aware graph formulation. The raw data contains GPS trajectories, not planned routes, dynamic road graphs, or navigation-system route logs. This is precisely why it is useful. Converting Porto into Porto-G tests whether the proposed representation can be constructed from the kind of public trajectory data that actually exists, rather than only from ideal simulator output.
+
+The conversion process reconstructs route structure from observed movement. At a high level, the process prepares an OSM-derived road network, repairs or filters problematic trajectory segments, matches GPS polylines to plausible road-edge sequences, projects positions onto the inferred route, aggregates time-indexed graph snapshots, and aligns ETA labels. The full implementation belongs to the associated dataset-construction work; this thesis includes the algorithmic outline needed to understand the experimental data and moves lower-level details to \cref{app:route-matching}.
+
+\section{Two Domains, One Representation}
+\label{sec:data-two-domains}
+
+The thesis uses two graph datasets:
+
+\begin{itemize}
+    \item \textbf{SUMO}: a controlled simulation-derived dynamic traffic graph, with planned routes and labels available directly from the simulator.
+    \item \textbf{Porto-G}: a graph-converted version of Porto taxi trajectories, where routes are reconstructed from observed GPS traces and represented in the same model-facing format.
+\end{itemize}
+
+The two datasets are not expected to be identical. SUMO is denser, more controlled, and fully observed. Porto-G is noisier, sparser, and derived from real trajectories. Their value is that they share the same conceptual representation. DSTRA-GNN can therefore be evaluated on both without changing the architecture. If route awareness and temporal context help in both settings, the evidence is stronger than if the model were tested only on simulation or only on a trajectory benchmark.
+
+\section{Shared Graph Schema}
+\label{sec:data-schema}
+
+Each dataset is represented as a sequence of graph snapshots. A snapshot at time $t$ contains a static road layer and a dynamic vehicle layer. The static layer includes junctions and road edges. The dynamic layer includes active vehicles, vehicle features, current road-state features, and dynamic relations. ETA labels are stored separately but aligned with the corresponding snapshot and vehicle identifier.
+
+Conceptually, each supervised example consists of:
+
+\begin{equation}
+    \left(G_{t-H+1}, \ldots, G_t, r_v(t), x_v(t)\right) \mapsto y_v(t),
+\end{equation}
+
+where $G_{t-H+1}, \ldots, G_t$ is a temporal window of graph snapshots, $r_v(t)$ is the remaining route context for vehicle $v$, $x_v(t)$ is the current vehicle state, and $y_v(t)$ is the remaining travel time. Different model variants remove or simplify parts of this input, but the full representation supports all of them.
+
+The most important design principle is label separation. The target ETA is not embedded as a feature inside the graph snapshot. Instead, features and labels are aligned by time and vehicle identity. This reduces leakage risk and makes it possible to audit what information the model receives.
+
+\section{Route Matching Overview}
+\label{sec:data-route-matching}
+
+For Porto-G, route information must be inferred. The route matching procedure begins with a GPS polyline and a road network. Rather than searching the entire city graph, the algorithm first constructs a bounding-box subnetwork around the trajectory. Candidate road edges are scored according to geometric proximity and heading agreement with each GPS segment. Edges receive coarse tiers: strong candidates, secondary candidates, and unlikely edges. A multi-start A* search then finds a low-cost route through this tiered subnetwork from the beginning of the polyline to the end.
+
+This route is not a claimed navigation plan in the same sense as SUMO's planned route. It is a reconstructed road-edge path consistent with the observed trajectory. The distinction matters throughout the thesis. SUMO evaluates route awareness when planned routes are fully known; Porto-G evaluates route awareness when route structure must be reconstructed from real traces.
+
+\section{Summary}
+\label{sec:data-summary}
+
+The dataset construction in this thesis is motivated by the gap between route-aware ETA requirements and available public datasets. SUMO provides a controlled domain where graph, route, temporal, and label information are fully observable. Porto-G provides a real-trajectory domain where the same representation is constructed through route reconstruction. Together, they allow the thesis to evaluate whether graph representation, route awareness, and temporality are useful under both controlled and real-world conditions.

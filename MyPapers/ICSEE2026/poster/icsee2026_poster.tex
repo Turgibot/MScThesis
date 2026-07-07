@@ -1,0 +1,163 @@
+% ICSEE 2026 poster — ASEMD template style, 90 cm × 125 cm (portrait)
+% Visual spec from Poster-Template-ASEMD2023-2.ppt:
+%   light-yellow background, dark-green text, Arial, fixed font sizes.
+\documentclass[
+  fontsize=17pt,
+  size=custom,
+  width=90,
+  height=125,
+  scale=1.0,
+  innermargin=1.2cm,
+  outermargin=0.9cm,
+  blockverticalspace=0.65cm,
+  colspace=0.9cm,
+  subcolspace=0.5cm,
+]{tikzposter}
+
+\usepackage{geometry}
+\geometry{paperwidth=90cm,paperheight=125cm,left=0.9cm,right=0.9cm,top=0.9cm,bottom=0.9cm}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{url}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc}
+
+% ASEMD template colors
+\definecolor{PosterBg}{HTML}{FFF9E6}
+\definecolor{PosterGreen}{HTML}{004225}
+\definecolor{PosterGreenLight}{HTML}{E8F5E9}
+
+\definecolorstyle{ASEMDStyle}{
+  \colorlet{backgroundcolor}{PosterBg}
+  \colorlet{framecolor}{PosterGreen}
+  \colorlet{titlefgcolor}{PosterGreen}
+  \colorlet{titlebgcolor}{PosterBg}
+  \colorlet{blocktitlebgcolor}{PosterBg}
+  \colorlet{blocktitlefgcolor}{PosterGreen}
+  \colorlet{blockbodybgcolor}{PosterBg}
+  \colorlet{blockbodyfgcolor}{PosterGreen}
+}{}
+\usecolorstyle{ASEMDStyle}
+\usebackgroundstyle{Empty}
+
+% Section heading helper (22 pt bold per template)
+\newcommand{\asec}[1]{\textbf{\fontsize{22}{26}\selectfont #1}\par\vspace{0.35em}}
+\newcommand{\bodytext}{\fontsize{17}{20}\selectfont}
+\newcommand{\figcaption}[2]{\par\vspace{0.4em}\fontsize{16}{19}\selectfont\textbf{Fig.~#1.} #2\par}
+\newcommand{\tablecap}[1]{\par\vspace{0.3em}\fontsize{16}{19}\selectfont\textbf{Table I.} #1\par}
+
+\pagecolor{PosterBg}
+
+\begin{document}
+
+\begin{columns}
+  \column{1.0}
+  \block{}{%
+    {\color{PosterGreen}\fontsize{30}{36}\selectfont\bfseries
+    Integrated Dataset Generation and Testing Platform for Dynamic Graph Neural Network ETA Prediction\par}
+    \vspace{0.35em}
+    {\color{PosterGreen}\fontsize{20}{24}\selectfont
+    2026 International Conference on the Science of Electrical Engineering (ICSEE), Jerusalem, Israel, 10--11 June 2026\par}
+    \vspace{0.45em}
+    {\color{PosterGreen}\fontsize{24}{28}\selectfont\bfseries Guy Tordjman, Nadav Voloch\par}
+    \vspace{0.3em}
+    {\color{PosterGreen}\fontsize{20}{24}\selectfont
+    The Open University, Ra'anana, Israel; Ruppin Academic Center, Emek Hefer, Israel\par}
+    \vspace{0.25em}
+    {\color{PosterGreen}\fontsize{17}{20}\selectfont turgibot@gmail.com\quad nadavv@ruppin.ac.il\par}
+  }
+\end{columns}
+
+\begin{columns}
+  \column{0.31}
+
+  \block{}{%
+    \asec{Abstract}
+    {\bodytext
+    Accurate Estimated Time of Arrival (ETA) prediction is essential for navigation, traffic management, and smart transportation. Dynamic Graph Neural Networks (GNNs) model evolving road networks, but research is hindered by limited datasets and the lack of a unified environment for data generation and model testing.
+
+    We present an integrated open-source platform combining \textbf{Traffic-DSTG-Gen} (route-aware dynamic spatio-temporal graphs from SUMO simulation or GPS trajectories) and \textbf{TrafficLab} (interactive web-based ETA evaluation). The system supports 80{,}000+ simulation snapshots with 28-dimensional node and 7-dimensional edge features, and logs thousands of real-time test journeys with MAE/RMSE analysis.
+    }
+
+    \vspace{0.6em}
+    \asec{Keywords}
+    {\bodytext
+    Graph Neural Networks; ETA Prediction; SUMO Simulation; Dataset Generation; Route-Aware Graphs; Testing Platform
+    }
+
+    \vspace{0.6em}
+    \asec{II. Principle}
+    {\bodytext
+    ETA prediction requires data that links road topology, vehicle motion, and trip labels. Static-sensor and plain trajectory datasets often lack explicit routes and rich features for dynamic GNNs.
+
+    \textbf{Principle:} one shared \emph{route-conditioned dynamic graph}, built via (1)~\textbf{simulation}---SUMO/TraCI with reproducible snapshots; or (2)~\textbf{trajectory conversion}---GPS traces map-matched to the same schema (e.g.\ Porto taxi). Both paths feed one training pipeline and one web evaluation client.
+    }
+  }
+
+  \column{0.38}
+
+  \block{}{%
+    \asec{III. Theoretical Modelling}
+    {\bodytext
+    \textbf{Hybrid graph:} static junction nodes and road edges; dynamic vehicle nodes; time-varying junction--vehicle--vehicle--junction edges. \textbf{Features:} 28-D nodes, 7-D edges; sequential snapshots for temporal models.
+
+    \textbf{Traffic-DSTG-Gen} (desktop, PySide6 + SUMO): scenario configuration, trajectory import, export. \textbf{TrafficLab} (Vue.js + FastAPI + PostgreSQL): route selection, ETA inference, journey persistence, cohort metrics.
+    }
+
+    \centering
+    \includegraphics[width=0.95\linewidth]{../nodes.png}
+    \figcaption{1}{Static and dynamic graph structure: junction nodes (black), vehicle nodes (green), static roads (grey), dynamic relations (blue dashed).}
+
+    \includegraphics[width=0.95\linewidth]{../../Academia/images/dataset_projects.png}
+    \figcaption{2}{Traffic-DSTG-Gen desktop: 3-zone city simulation and Porto taxi conversion projects.}
+
+    \includegraphics[width=0.95\linewidth]{../../Academia/images/web_sim.png}
+    \figcaption{3}{TrafficLab web UI: interactive ETA testing on a SUMO network.}
+  }
+
+  \column{0.31}
+
+  \block{}{%
+    \asec{V. Results and Analyses}
+    {\bodytext
+    \textbf{Dataset scale:} 80{,}000+ snapshots; multi-zone urban scenarios. \textbf{Web evaluation:} 2{,}707 simulation and 3{,}055 trajectory journeys logged independently of training data.
+    }
+
+    \tablecap{Web-tool ETA error (seconds) vs.\ held-out training evaluation.}
+    \centering
+    \bodytext
+    \begin{tabular}{@{}l r r r r@{}}
+      \toprule
+      Source & $n$ & MAE & RMSE & MedAE \\
+      \midrule
+      Simulation & 2{,}707 & 46.2 & 107.2 & 31.2 \\
+      Trajectory & 3{,}055 & 52.4 & 121.5 & 35.5 \\
+      \bottomrule
+    \end{tabular}
+
+    \includegraphics[width=\linewidth]{../mae_vs_time_plot_inverted.png}
+    \figcaption{4}{MAE vs.\ trip duration; per-journey errors align with training evaluation within $\sim$2\,s MAE.}
+
+    \vspace{0.5em}
+    \asec{VI. Conclusion}
+    {\bodytext
+    Integrated platform for dynamic GNN ETA research: dataset generation (simulation or trajectories) and real-time testing in one workflow. Open source: \url{https://github.com/Ruppin-SmartTransportation/Traffic-DSTG-Gen} and TrafficLab; demo: \url{https://demo.smart-transport.cloud/}.
+
+    \textbf{Future work:} federated learning, additional data sources, larger-network deployment.
+    }
+
+    \vspace{0.4em}
+    \fontsize{14}{17}\selectfont
+    \textbf{Acknowledgment:} Supported by Ruppin Academic Center and the Israeli Ministry of Innovation, Science and Technology (Proposal 0007846); grant 34836.
+  }
+
+\end{columns}
+
+\end{document}

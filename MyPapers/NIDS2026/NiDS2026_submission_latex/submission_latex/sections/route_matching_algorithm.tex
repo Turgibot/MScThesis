@@ -1,0 +1,33 @@
+% Route matching: compact scoring + A* extraction.
+
+\begin{algorithm}[htbp]
+\caption{Edge-weight scoring pass for a GPS polyline}
+\label{alg:route-edge-weights}
+\begin{algorithmic}[1]
+\Require Polyline $P=(p_1,\ldots,p_m)$, bounding-box subnetwork $N_{\mathrm{bb}}=(V_{\mathrm{bb}},E_{\mathrm{bb}})$ with edge headings $\psi_e$, integers $k,j\ge1$, angle threshold $\theta_{\max}=\pi/9$, and trade-off $\lambda>0$.
+\Ensure Tier $w(e)\in\{1,10,1000\}$ for every $e\in E_{\mathrm{bb}}$ (lower is better).
+\State $w(e)\gets 1000$ for all $e\in E_{\mathrm{bb}}$
+\For{each segment $s_i=(p_i,p_{i+1})$, $i=1,\ldots,m-1$}
+    \State $\phi_i \gets$ heading of $s_i$, and $\mathcal{C}\gets\emptyset$
+    \For{each edge $e\in E_{\mathrm{bb}}$ with heading gap $\delta_e=|\phi_i-\psi_e|\le\theta_{\max}$}
+        \State $r_e \gets \lambda\delta_e + \tfrac{1}{2}\big(d(p_i,e)+d(p_{i+1},e)\big)$, and add $e$ to $\mathcal{C}$
+    \EndFor
+    \State Sort $\mathcal{C}$ by increasing $r_e$. Let $\mathrm{Top}_i$ be the first $k$ edges, $\mathrm{Sec}_i$ the next $j$
+    \State $w(e)\gets 1$ for $e\in\mathrm{Top}_i$, and $w(e)\gets\min(w(e),10)$ for $e\in\mathrm{Sec}_i$
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[htbp]
+\caption{Route extraction by multi-start A$^\ast$}
+\label{alg:route-astar}
+\begin{algorithmic}[1]
+\Require $N_{\mathrm{bb}}$ with tiers $w(e)$, primary sets $\mathrm{Top}_1,\mathrm{Top}_{m-1}$ from Algorithm~\ref{alg:route-edge-weights}, and trip endpoint $p_m$.
+\Ensure Lowest-cost route among $k$ multi-start runs.
+\State Goal set $G \gets \mathrm{Top}_{m-1}$
+\For{each start edge $e\in \mathrm{Top}_1$}
+    \State Run A$^\ast$ from $e$ with cost $c(e')=w(e')\cdot\mathrm{len}(e')$ and heuristic $h=$ Euclidean distance to $p_m$, stopping as soon as the search reaches $G$
+\EndFor
+\State \Return the cheapest of the $k$ resulting routes
+\end{algorithmic}
+\end{algorithm}

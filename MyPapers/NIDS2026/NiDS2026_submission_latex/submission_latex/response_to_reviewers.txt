@@ -1,0 +1,35 @@
+Subject: Response to reviews for submission 7380
+
+Dear NiDS 2026 Program Chairs,
+
+Thank you for accepting our paper, "Route-Aware Dynamic Traffic Graphs for ETA: Dataset Generation and Interactive Model Testing" (submission 7380), and for providing the reviewers' feedback. We revised the camera-ready manuscript accordingly and summarize the main changes below.
+
+Reviewer 1
+----------
+
+Scope of contribution: dataset and tools.
+We clarified the paper's positioning as a dataset-and-tools contribution rather than a new predictive-architecture paper. The bundled route-aware predictor is presented as a way to exercise the toolchain end-to-end and demonstrate that the representation is learnable and usable in the web evaluation loop.
+
+Multimodal scope.
+We added a clarification that the current implementation is road-vehicle oriented: roads are represented as edges, and junctions and vehicles are represented as nodes. We also noted that a multimodal extension would require typed transport nodes and edges, mode-specific features, and transfer or interchange semantics between modes.
+
+Dynamic-relation overhead.
+We expanded the description of dynamic relations. The revised manuscript explains that structural updates are performed per emitted snapshot while the stable road graph is retained. Transient vehicle relations are rebuilt only on occupied road edges by ordering active vehicles along each edge and linking neighboring vehicle nodes. The per-edge cost is therefore bounded by the number of vehicles that can physically occupy the road segment, while total construction cost still increases under rush-hour or high-volume conditions.
+
+Artifact availability and camera-ready cleanup.
+We restored the public artifact references, including the dataset generator, web evaluation client, and public example datasets. We also restored author names, affiliations, and PDF metadata, removed double-blind wording, tightened the manuscript for style and page length, and rebuilt the final PDF within the 12-page limit.
+
+Reviewer 2
+----------
+
+Deployment and containment.
+We appreciate the reviewer's attention to deployment and containment. In our own server deployment, we used Docker technology to package and run the web-side components. At the same time, we treat this as a deployment option rather than a required part of the proposed dataset representation or evaluation workflow. Although the evaluation tool is browser-based, it is not inherently a cloud-only or public-server system. It can also be run locally by users who want to generate datasets, attach predictors, and inspect evaluation results on their own machine or institutional infrastructure.
+
+For this reason, we kept the deployment discussion concise in the manuscript and focused the paper on the route-aware dynamic graph representation, the dataset-construction workflow, and the evaluation loop. We expect deployment choices such as Docker, reverse proxies, institutional hosting, or fully local execution to be made by users according to their operating environment and security requirements.
+
+NLP/XAI feedback frameworks.
+We also appreciate the suggestion to consider more advanced explanation mechanisms. In this work, however, the web client is used to evaluate ETA predictors over route-aware graph datasets, log prediction outcomes, and generate aggregate analyses. We therefore kept the camera-ready version focused on the traffic-data and ETA-evaluation contribution.
+
+Sincerely,
+
+Guy Tordjman and Nadav Voloch

@@ -1,0 +1,49 @@
+
+Congratulations on the acceptance of your paper titled “Route-Aware Dynamic Traffic Graphs for ETA: Dataset Generation and Interactive Model Testing” to NiDS 2026! This acceptance reflects the strength and quality of your contribution to the field.
+
+The reviewers’ comments are provided below. Please review them carefully and incorporate their feedback to further enhance your paper.
+Your final submission must comply with the official formatting and submission guidelines available here: https://nids2026.uniwa.gr/instructions-for-authors/. On this page, you will find the mandatory template. Please ensure you use this template so that your paper can be successfully included in the conference proceedings.
+We also encourage you to consult Springer’s Author Guidelines for conference proceedings:
+https://www.springer.com/gp/authors-editors/conference-proceedings/conference-proceedings-guidelines
+
+Camera-Ready Submission Instructions:
+
+To finalize the publication process, you are required to submit the following by June 26, 2026:
+  1. The revised version of your paper in PDF format.
+  2. The revised version of your paper in an editable format (Word or LaTeX).
+  3. A completed and signed copyright form (attached).
+Please note that submissions received after June 26, 2026, cannot be included in the proceedings.
+
+A separate message regarding registration for NiDS 2026 will be sent shortly.
+
+Congratulations once again on your acceptance. We look forward to welcoming you to NiDS 2026!
+
+Best regards,
+NiDS 2026 Program Chairs
+
+SUBMISSION: 7380
+TITLE: Route-Aware Dynamic Traffic Graphs for ETA: Dataset Generation and Interactive Model Testing
+
+----------------------- REVIEW 1 ---------------------
+
+SUBMISSION: 7380
+TITLE: Route-Aware Dynamic Traffic Graphs for ETA: Dataset Generation and Interactive Model Testing
+
+----------- Overall evaluation -----------
+SCORE: 2 (accept)
+----- TEXT:
+This paper makes a meaningful contribution to the field of traffic prediction by providing a toolchain specifically tailored for route-aware Estimated Time of Arrival (ETA) tasks. The authors correctly identify a gap in the literature: while sensor-centric traffic data is abundant, open datasets that preserve the explicit navigation-style route context are scarce. The dual-path approach—combining microsimulation via SUMO with real-world trajectory conversion from the Porto taxi dataset—is a robust strategy that allows for both controlled experimentation and real-world validation. The technical description of the map-matching algorithm is detailed and mathematically sound, providing clear guidance for reproducibility.  The results section effectively demonstrates the utility of their graph representation, showing that a route-aware predictor can reduce MAE by approximately 81-82% compared to a simple mean-duration baseline. The web-based evaluation loop is a unique highlig
+ht, as it bridges the gap between static dataset generation and interactive model testing. However, a potential weakness is that the paper focuses more on the tooling and representation than on a new predictive architecture itself. While this is acceptable for a "dataset and tools" style submission, the authors should clarify if their graph structure could handle multi-modal transportation or if it is strictly limited to road-vehicle nodes. Additionally, the discussion on "dynamic relations" could be more explicit regarding the computational overhead involved when the graph structure changes frequently in real-time.
+
+
+----------------------- REVIEW 2 ---------------------
+
+SUBMISSION: 7380
+TITLE: Route-Aware Dynamic Traffic Graphs for ETA: Dataset Generation and Interactive Model Testing
+
+----------- Overall evaluation -----------
+SCORE: 1 (weak accept)
+----- TEXT:
+This paper presents a theoretical framework and case study introducing Lernio, an intelligent web-based game-backed learning platform optimized to support introductory programming education in Greece. Developed to mitigate typical pedagogical barriers in computing education—high abstraction levels, immediate learner frustration, and passive instructional models—the architecture strategically integrates gamification mechanics with automated testing pipelines. Built using a modern full-stack web structure (React, Tailwind CSS, Node.js, Express, and MongoDB), the system's core technical contribution is the deployment of an isolated, automated code-execution and sandboxing engine that evaluates student-submitted JavaScript or Python algorithms against predefined unit tests in real time to provide instantaneous semantic feedback. To improve the paper, the authors should move beyond high-level architectural descriptions and explicitly detail the security containment protocols (
+e.g., Docker containers or virtualized micro-VMs) used to safeguard the server from malicious runtime code execution. Additionally, expanding the discussion to include specific natural language processing or Explainable AI (XAI) frameworks necessary to translate raw syntax error logs into personalized, student-friendly algorithmic hints would significantly elevate its technical and pedagogical rigor.
+
