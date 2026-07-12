@@ -1,4 +1,202 @@
 \chapter{Feature Schema}
 \label{app:feature-schema}
 
-This appendix will contain the full graph feature schema for junctions, road edges, vehicles, dynamic edges, snapshots, and labels.
+This appendix summarizes the graph feature schema used by SUMO and Porto-G. The purpose is to make the feature representation explicit without overloading the main methodology chapter. The schema follows the representation defined in Chapter~\ref{sec3}: static junction nodes, dynamic vehicle nodes, static road edges with time-varying traffic attributes, dynamic interaction edges, route sequences, and ETA labels.
+
+All features are computed from information available at the prediction snapshot. Future arrival time is used only as the supervised label. Future speed, future congestion, and future route changes are not used as input features.
+
+\section{Node Types}
+
+The graph contains two node types:
+\begin{itemize}
+    \item \textbf{Junction nodes}: persistent nodes representing intersections or internal network points.
+    \item \textbf{Vehicle nodes}: transient nodes representing active vehicles at a snapshot.
+\end{itemize}
+
+Junction nodes exist in every snapshot. Vehicle nodes appear only while a vehicle is active. This distinction is important because the static road network provides a stable topology, while the dynamic vehicle set represents the changing traffic state.
+
+\section{Junction Features}
+
+Junction features describe static properties of the road network. They are not derived from future traffic conditions.
+
+\begin{table}[t]
+    \centering
+    \caption{Junction-node feature groups.}
+    \label{tab:app-junction-features}
+    {\footnotesize\setlength{\tabcolsep}{4pt}%
+    \begin{tabular}{@{}p{3.2cm}p{7.8cm}cc@{}}
+        \toprule
+        \textbf{Feature group} & \textbf{Meaning} & \textbf{SUMO} & \textbf{Porto-G} \\
+        \midrule
+        Position $(x,y)$ & Projected node coordinates used to locate the junction in the network. & \checkmark & \checkmark \\
+        Junction type & One-hot indicator for priority, traffic-light, or internal junction type. & \checkmark & \checkmark \\
+        Normalized degree & Degree-based topology descriptor normalized for model input. & \checkmark & \checkmark \\
+        Zone one-hot & Simulation zone identifier for the synthetic SUMO city. & \checkmark & -- \\
+        \bottomrule
+    \end{tabular}}%
+\end{table}
+
+The resulting junction feature vector has dimension 10 in SUMO and 6 in Porto-G. Porto-G omits the zone one-hot because the Porto trajectory conversion does not define synthetic zones.
+
+\section{Vehicle Features}
+
+Vehicle features describe the state of an active vehicle and its current trip context at the snapshot time.
+
+\begin{table}[t]
+    \centering
+    \caption{Vehicle-node feature groups.}
+    \label{tab:app-vehicle-features}
+    {\footnotesize\setlength{\tabcolsep}{3pt}%
+    \begin{tabular}{@{}p{3.0cm}p{8.3cm}cc@{}}
+        \toprule
+        \textbf{Feature group} & \textbf{Meaning} & \textbf{SUMO} & \textbf{Porto-G} \\
+        \midrule
+        Vehicle type & One-hot type indicator. SUMO distinguishes bus, passenger, and truck. Porto-G uses the available taxi-trip representation. & \checkmark & \checkmark \\
+        Speed & Current vehicle speed at the snapshot. & \checkmark & \checkmark \\
+        Acceleration & Change in vehicle speed estimated from consecutive states. & \checkmark & \checkmark \\
+        Current position & Current projected vehicle position in the graph coordinate system. & \checkmark & \checkmark \\
+        Destination position & Destination coordinates or projected destination position. & \checkmark & \checkmark \\
+        Trip progress & Normalized progress from trip start toward destination. & \checkmark & \checkmark \\
+        Route length left & Remaining route length or remaining route-distance descriptor at the snapshot. & \checkmark & \checkmark \\
+        Time of day & Periodic sine and cosine encoding of the time within the day. & \checkmark & \checkmark \\
+        Day of week & Periodic sine and cosine encoding of weekday. & \checkmark & \checkmark \\
+        Current-edge demand & Number of active vehicles whose remaining route includes the current edge, normalized for model input. & \checkmark & \checkmark \\
+        Current-edge occupancy & Occupancy or density-like descriptor for the current road edge. & \checkmark & \checkmark \\
+        Current-edge lane count & Number of lanes on the current edge. & \checkmark & \checkmark \\
+        Zone one-hot & Simulation zone identifier for SUMO. & \checkmark & -- \\
+        \bottomrule
+    \end{tabular}}%
+\end{table}
+
+The resulting vehicle feature vector has dimension 22 in SUMO and 18 in Porto-G. The difference is mainly due to SUMO zone information. The feature vector is intentionally compact. The ordered remaining route itself is not flattened into the vehicle feature vector. It is provided separately as \texttt{vehicle\_route\_left} and processed by the route encoder.
+
+\section{Road-Edge Features}
+
+Road-edge features combine static geometry with traffic state at the current snapshot. These features are used both by the graph encoder and by the temporal GRU branch.
+
+\begin{table}[t]
+    \centering
+    \caption{Road-edge feature groups.}
+    \label{tab:app-road-edge-features}
+    {\footnotesize\setlength{\tabcolsep}{4pt}%
+    \begin{tabular}{@{}p{3.0cm}p{8.3cm}cc@{}}
+        \toprule
+        \textbf{Feature} & \textbf{Meaning} & \textbf{SUMO} & \textbf{Porto-G} \\
+        \midrule
+        Length & Physical length of the directed road edge. & \checkmark & \checkmark \\
+        Speed limit & Static speed limit or network speed attribute. & \checkmark & \checkmark \\
+        Lane count & Number of lanes on the road edge. & \checkmark & \checkmark \\
+        Average speed & Average speed of observed active vehicles on the edge at the snapshot. & \checkmark & \checkmark \\
+        Density & Density-like traffic descriptor derived from active vehicles and road length. & \checkmark & \checkmark \\
+        Demand & Count of active vehicles whose remaining route includes the edge, normalized for model input. & \checkmark & \checkmark \\
+        Occupancy & Occupancy-like descriptor of how much of the edge is used by active vehicles. & \checkmark & \checkmark \\
+        \bottomrule
+    \end{tabular}}%
+\end{table}
+
+The road-edge feature vector has dimension 7 in both SUMO and Porto-G. Static attributes such as length, speed limit, and lane count do not change over time. Dynamic attributes such as average speed, density, demand, and occupancy are recomputed per snapshot.
+
+\section{Dynamic Edge Features}
+
+Dynamic edges encode relations involving active vehicles. The main dynamic relation types are:
+\begin{itemize}
+    \item \textbf{Traversal edges}: edges from a source junction to the first vehicle on a road segment, and from the last vehicle to the destination junction.
+    \item \textbf{Interaction edges}: edges between consecutive vehicles on the same road segment.
+\end{itemize}
+
+Interaction edges use a distance-based weight
+\begin{equation}
+    \omega(d)=e^{-d/\lambda},
+\end{equation}
+where $d$ is the spacing between consecutive vehicles and $\lambda$ controls the distance scale. A short spacing gives a larger interaction weight. A long spacing gives a smaller weight. The purpose is to expose local vehicle proximity without making every vehicle interact with every other vehicle.
+
+\section{Route Features}
+
+Route awareness is represented by the field \texttt{vehicle\_route\_left}. For each active vehicle at snapshot $t$, this field contains the ordered sequence of road-edge IDs remaining after the current edge:
+\begin{equation}
+    \texttt{vehicle\_route\_left}_i(t) = (e_{i,1}, e_{i,2}, \ldots, e_{i,L_i}).
+\end{equation}
+
+This sequence is not a scalar summary. It is passed to the route encoder, where each edge ID is embedded into a 64-dimensional vector and mean-pooled to produce a fixed-size route representation. The route vocabulary size is equal to the number of road edges: 1,294 in SUMO and 79,160 in Porto-G.
+
+In SUMO, the route is computed from the simulated trip plan. In Porto-G, the route is reconstructed from the observed Porto taxi trajectory through the matching process described in Appendix~\ref{app:route-matching}. These routes have different provenance, but they share the same model-facing representation.
+
+\section{Labels}
+
+The supervised label is ETA in seconds. For a vehicle $i$ observed at snapshot time $t$, the label is
+\begin{equation}
+    y_i(t)=T_i^{\mathrm{arr}}-t,
+\end{equation}
+where $T_i^{\mathrm{arr}}$ is the actual arrival time. For trip-start evaluation, $t$ is the departure time and the label is the total trip duration. For graph-window prediction, labels are assigned to vehicles present in the final snapshot of the window.
+
+Training uses a normalized log target, as described in Sect.~\ref{sec:loss}. Evaluation metrics are always reported after converting predictions back to seconds.
+
+\section{Availability by Dataset}
+
+\begin{table}[t]
+    \centering
+    \caption{High-level schema availability by dataset.}
+    \label{tab:app-schema-availability}
+    {\footnotesize\setlength{\tabcolsep}{5pt}%
+    \begin{tabular}{@{}lccc@{}}
+        \toprule
+        \textbf{Schema element} & \textbf{SUMO} & \textbf{Porto-G} & \textbf{Porto-T} \\
+        \midrule
+        Junction nodes & \checkmark & \checkmark & -- \\
+        Road edges & \checkmark & \checkmark & -- \\
+        Vehicle nodes & \checkmark & \checkmark & -- \\
+        Dynamic interaction edges & \checkmark & \checkmark & -- \\
+        Ordered route suffix & \checkmark & \checkmark & -- \\
+        GPS trajectory sequence & -- & source-derived & \checkmark \\
+        Trip-level ETA label & \checkmark & \checkmark & \checkmark \\
+        Temporal graph snapshots & \checkmark & \checkmark & -- \\
+        \bottomrule
+    \end{tabular}}%
+\end{table}
+
+Porto-T is included in the thesis for trajectory-native baselines. It does not use the graph feature schema directly. Porto-G is the graph-converted representation derived from Porto-T trajectories and is the Porto-side input to DSTRA-GNN.
+
+\section{Representative Records from Porto-G}
+
+The full Porto-G graph is too large to print in the thesis. The static file in the Porto conversion example contains 75,264 junction records and 79,160 road-edge records. Each snapshot then stores only the active dynamic state for a specific timestamp. The example below is taken from timestamp 1,372,637,303 in the Porto conversion dataset. The corresponding snapshot contains 7 active vehicle nodes, 102 dynamic road-edge records, 14 dynamic graph edges, and 7 ETA labels.
+
+\begin{table}[p]
+    \centering
+    \caption{Shortened records from a Porto-G converted snapshot.}
+    \label{tab:app-portog-sample-records}
+    {\footnotesize\setlength{\tabcolsep}{3pt}%
+    \begin{tabular}{@{}p{2.7cm}p{10.0cm}@{}}
+        \toprule
+        \textbf{Record type} & \textbf{Example fields} \\
+        \midrule
+        Static junction &
+        \texttt{id=1207560212}, \texttt{x=6767.69}, \texttt{y=10148.13}, \texttt{type=priority}, incoming edges \texttt{[-376599075\#0, 1000486585, 1000487472\#1, 104688715]}, outgoing edges \texttt{[-1000486584, -104688715, 376599075\#0]}. \\
+        \addlinespace
+        Static road edge &
+        \texttt{id=-1000486584}, \texttt{from=1207560212}, \texttt{to=1207560206}, \texttt{speed=13.89}, \texttt{length=52.78}, \texttt{num\_lanes=1}. \\
+        \addlinespace
+        Vehicle node &
+        \texttt{id=veh\_6\_0}, \texttt{vehicle\_type=passenger}, \texttt{speed=15.87}, \texttt{acceleration=0.0781}, \texttt{current\_edge=1312465618}, \texttt{current\_position=14.82}, \texttt{route\_length=2314.93}, \texttt{route\_length\_left=571.12}, \texttt{destination\_edge=212712363}. \\
+        \addlinespace
+        Remaining route &
+        \texttt{[224646232, 224648421, 1188973121, 167487377, 1167613419, 28618312, 212712363]}. \\
+        \addlinespace
+        Dynamic road state &
+        \texttt{id=-1154298644}, \texttt{vehicles\_on\_road=[veh\_10\_0]}, \texttt{edge\_demand=0.0}, \texttt{avg\_speed=8.9153}, \texttt{density=0.001184}. \\
+        \addlinespace
+        Dynamic graph edge &
+        \texttt{id=dyn\_231837042}, \texttt{from=cluster\_12147905012\_1788786387}, \texttt{to=veh\_7\_0}, \texttt{edge\_type=1}. \\
+        \addlinespace
+        ETA label &
+        \texttt{id=veh\_6\_0}, \texttt{eta=83} seconds. \\
+        \bottomrule
+    \end{tabular}}%
+\end{table}
+
+This example shows the separation between the persistent map and the snapshot-specific traffic state. The junction and road-edge records define the graph on which all snapshots are placed. The vehicle record gives the current state and trip context of one active taxi-derived vehicle. The remaining route is stored as an ordered list of edge identifiers rather than as a single distance value, which is what allows the route encoder to represent downstream path context. The dynamic road-state record summarizes the current traffic condition on a road edge, while the dynamic graph edge connects active vehicles to nearby graph entities. The label file links each active vehicle to its remaining travel time in seconds.
+
+\section{Normalization Notes}
+
+Continuous numeric features are normalized for model input using statistics derived from the training split. Calendar features are represented cyclically using sine and cosine encodings to avoid artificial discontinuities at day or week boundaries. Categorical features are represented by one-hot vectors when the category set is fixed and small, such as junction type or SUMO vehicle type.
+
+The normalization discipline matters for leakage prevention. Validation and test examples should be transformed using training-set statistics rather than statistics recomputed over the full dataset. This keeps evaluation aligned with deployment, where future data distributions are not known during training.

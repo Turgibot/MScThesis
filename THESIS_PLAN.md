@@ -17,6 +17,46 @@ The thesis should tell one coherent story:
 
 The thesis should **not** present the dataset generator tool or web validation platform as primary research contributions. They are implementation infrastructure. Discuss them only as needed to explain how the datasets were produced, how route matching/conversion works, and why the resulting experimental setup is credible.
 
+## Publication Basis
+
+The thesis is based on three related research contributions that should be cited where relevant.
+
+1. **I3E 2025 foundation paper**: `Estimating Accurate Traffic Time by Smart Simulative Route Predictions`.
+   - Status: published in the I3E 2025 proceedings.
+   - DOI: `10.1007/978-3-032-06164-5_1`.
+   - Thesis role: this paper is the foundation for the route-awareness direction. It motivates the idea that ETA and route choice should account for route-specific traffic conditions rather than relying only on static shortest paths or general traffic summaries.
+   - Use in thesis:
+     - Cite it in Chapter 1 when introducing the route-awareness motivation.
+     - Cite it in Chapter 2 when discussing routing, route-aware ETA, and the transition from heuristic route-aware simulation to learned route-aware graph models.
+     - Cite it in Chapter 4 or the discussion when explaining how DSTRA-GNN extends the earlier route-aware idea from heuristic simulation toward learned dynamic graph representation.
+   - Bibliography key: `SmartSimulativeRoute2025`.
+
+2. **NiDS 2026 paper**: `Route-Aware Dynamic Traffic Graphs for ETA: Dataset Generation and Interactive Model Testing`.
+   - Status: accepted and expected to be published before the thesis defense.
+   - Thesis role: this paper supports the dataset-generation and conversion contribution. It shows that the generated SUMO and Porto-converted graph datasets are coherent, learnable, and usable for ETA modeling.
+   - Use in thesis:
+     - Cite it in Chapter 3 when explaining the SUMO construction path, Porto conversion path, route matching, graph schema, and dataset learnability.
+     - Cite it in the reproducibility appendix for implementation and dataset-construction details.
+     - Mention its dataset-validity results briefly, but do not turn the thesis into a web-platform thesis.
+   - Bibliography status: use the provisional BibTeX key `tordjman2026nids`. Add DOI once published.
+
+3. **SNCS 2026 paper**: `Accurate ETA Prediction Using Dynamic Route-Aware Graph Neural Networks for Improved Urban Mobility and Well-Being`.
+   - Status: accepted in SN Computer Science.
+   - DOI: `10.1007/s42979-026-05212-0`.
+   - Thesis role: this paper is the core model contribution. The thesis should be a longer, more detailed version of this paper, with expanded motivation, dataset discussion, methodology, experiments, limitations, and appendices.
+   - Use in thesis:
+     - Cite it when introducing DSTRA-GNN as prior published/accepted work by the thesis author.
+     - Use it as the primary source for Chapters 4, 5, and 6.
+     - Expand the paper rather than merely copying it. Add more explanation, derivations, design rationale, and limitations.
+   - Bibliography key: `tordjman2026sncs`.
+
+## Writing Style
+
+- Prefer clear, direct sentences.
+- Avoid semicolons. Use a period or comma instead unless a semicolon is truly needed to avoid ambiguity.
+- Position the thesis as a complementary research contribution. Do not frame existing trajectory-based or sensor-based work as inferior.
+- Introduce machine learning as the approach used in this thesis, not as the only way to improve ETA.
+
 ## Recommended LaTeX Structure
 
 Proposed repository layout:
@@ -72,6 +112,7 @@ Sources:
 
 Content:
 - Thesis abstract: combine the dataset-gap motivation, graph representation, SUMO/Porto-G construction, and DSTRA-GNN model contribution.
+- Publication note: if appropriate for the university format, mention that parts of the thesis are based on the accepted NiDS 2026 and SNCS 2026 papers.
 - Acknowledgements and funding.
 - Table of contents, list of figures, list of tables.
 
@@ -83,18 +124,19 @@ Primary sources:
 - SNCS introduction
 - NIDS introduction
 - OPU project report introduction
+- I3E 2025 foundation paper for route-awareness motivation, cite as `SmartSimulativeRoute2025`
 
 Sections:
 - Motivation: ETA in navigation, dispatch, logistics, urban reliability.
-- Problem: route intent is usually hidden or proprietary; open reproducible ETA datasets are limited.
-- Why graph representation:
+- Problem: route intent is usually hidden or proprietary, and open reproducible ETA datasets are limited.
+- Graph-based representation:
   - roads and junctions are naturally structured as a network.
   - local traffic effects propagate through topology.
   - vehicle interactions can be represented as dynamic graph relations.
-- Why route awareness:
+- Route awareness:
   - ETA depends on the remaining path, not only current position.
   - route state resolves ambiguity between vehicles with similar current locations but different future paths.
-- Why temporality:
+- Temporal context:
   - congestion has momentum and cannot be fully inferred from a single snapshot.
   - recent road states give context for buildup, dissipation, and recurring traffic patterns.
 - Dataset gap:
@@ -118,7 +160,7 @@ Sections:
 Key thesis framing:
 - The thesis is not a tool/platform thesis. The generator and conversion implementation are support work for the scientific question.
 - The core is: dataset gap -> graph/route/temporal representation -> model -> evidence.
-- SNCS should be treated as the core research result.
+- NiDS and SNCS are direct thesis contributions. NiDS supports dataset construction and learnability. SNCS is the core DSTRA-GNN research result.
 
 ### Chapter 2: Background and Related Work, 10-11 pages
 
@@ -145,6 +187,7 @@ Primary sources:
 - `NIDS2026/sections/system_overview.tex`
 - `NIDS2026/sections/dataset_representation.tex`
 - `OPU_Project_22997/Project_Report/latex/chapters/dataset_and_representation.tex`
+- Accepted NiDS 2026 paper, cite as `tordjman2026nids`
 
 Sections:
 - Dataset gap and design requirements:
@@ -168,13 +211,17 @@ Sections:
   - bounding-box subnetwork.
   - heading/distance candidate scoring.
   - multi-start A* route extraction.
-  - keep implementation detail concise; cite the associated dataset/conversion paper for full implementation details.
+  - keep implementation detail concise. Cite the associated dataset/conversion paper for full implementation details.
 - Shared graph representation:
   - static junction nodes and road edges.
   - dynamic vehicle nodes.
   - dynamic interaction edges.
   - route suffix and ETA labels.
   - snapshot and label synchronization.
+- Dataset learnability:
+  - briefly report that the accepted NiDS paper evaluated the generated simulation and conversion datasets with a compatible ETA model.
+  - use this as evidence that the generated datasets are not only syntactically valid but also learnable.
+  - keep the focus on dataset validity, not on the web evaluation platform.
 - Feature schema summary.
 
 Figures/tables to reuse:
@@ -192,6 +239,7 @@ Do **not** include desktop application screenshots or web evaluation screenshots
 Primary sources:
 - `SNCS2026v2/Springer/main/sections/methodology.tex`
 - SNCS TikZ model figures in `MyPapers/SNCS2026v2/figures/`
+- Accepted SNCS 2026 paper, cite as `tordjman2026sncs`
 
 Sections:
 - Formal task definition:
@@ -240,6 +288,7 @@ Primary sources:
 - `SNCS2026v2/Springer/main/sections/experiments.tex`
 - `SNCS2026v2/Springer/METATTE_EXPERIMENT_PROTOCOL.md`
 - `SNCS2026v2/Springer/MODEL_TRAINING_MATRIX.md`
+- Accepted SNCS 2026 paper, cite as `tordjman2026sncs`
 
 Sections:
 - Datasets:
@@ -277,6 +326,7 @@ Primary sources:
 - `SNCS2026v2/Springer/main/sections/results.tex`
 - `SNCS2026v2/Springer/main/sections/discussion.tex`
 - `SNCS2026v2/Springer/PAPER_RESULTS_FINAL.md`
+- Accepted SNCS 2026 paper, cite as `tordjman2026sncs`
 
 Sections:
 - Ablation results on Porto-G:
@@ -373,13 +423,13 @@ Appendix D, optional: Dataset Construction Notes
 | Thesis part | Main source material |
 |---|---|
 | Introduction | SNCS intro, NIDS intro, OPU intro |
-| Related work | SNCS related work |
-| Dataset gap and representation | NIDS paper, OPU dataset chapter |
+| Related work | SNCS related work, I3E route-awareness foundation |
+| Dataset gap and representation | Accepted NiDS paper, OPU dataset chapter |
 | Route matching | NIDS route matching section and algorithms |
-| Model | SNCS methodology |
+| Model | Accepted SNCS paper and SNCS methodology |
 | Protocol | SNCS experiments, MetaTTE protocol notes, training matrix |
 | Results | SNCS results, paper results markdown |
-| Dataset rationale/reproducibility | NIDS dataset construction, SNCS experiments/declarations |
+| Dataset rationale/reproducibility | Accepted NiDS paper, SNCS experiments/declarations |
 | Discussion | SNCS discussion/conclusion, OPU discussion |
 
 ## Figure and Table Reuse Checklist
@@ -431,6 +481,7 @@ After that, migrate chapter text one chapter at a time and compile after every c
 - **Reference consolidation:** merge SNCS, NIDS, and OPU bibliographies without duplicate keys.
 - **Figure paths:** copy final figures into `thesis/figures/` rather than relying on fragile relative paths into `MyPapers/`.
 - **Self-plagiarism / publication reuse:** add a short preface or acknowledgements note that parts of the thesis are based on associated publications.
+- **Publication citation:** use `tordjman2026nids` for the accepted NiDS dataset paper and `tordjman2026sncs` for the accepted SNCS DSTRA-GNN paper.
 - **Porto comparison wording:** keep the Porto-G vs Porto-T limitation explicit wherever comparing DSTRA-GNN to DeepTTE/MetaTTE.
 - **Tool-scope drift:** do not let dataset-generator GUI, web validation, or software architecture take over the thesis.
 - **Page budget:** move full feature schemas and route-matching implementation details to appendices if the main text exceeds 70 pages.

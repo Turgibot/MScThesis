@@ -1,49 +1,75 @@
 \chapter{Introduction}
 \label{chap:introduction}
 
-Estimated time of arrival (ETA) prediction is the task of estimating the remaining travel time of a trip that is about to begin or is already underway. In navigation, dispatch, logistics, and passenger information systems, ETA is not only a descriptive output. It directly affects when users depart, which route they trust, how fleets are dispatched, and how delays propagate through operational decisions. When estimates are unstable or systematically inaccurate, users compensate by adding buffers, ignoring route recommendations, or abandoning the system's advice altogether~\cite{Laor2022,hoseinzadeh2020waze,amin-naseri2018waze}. At city scale, congestion-driven delay also carries economic, fuel, and emissions costs~\cite{INRIX2022Report,IEA2022Transport}. Improving ETA prediction is therefore both a machine-learning problem and a transportation reliability problem.
+For a vehicle $v$ observed at time $t$, let $T_v^{\mathrm{arr}}$ denote its actual arrival time at the destination. The remaining travel time is
+\begin{equation}
+    \tau_v(t) = T_v^{\mathrm{arr}} - t .
+    \label{eq:eta-label}
+\end{equation}
+Estimated time of arrival (ETA) prediction is the task of estimating this remaining travel time:
+\begin{equation}
+    \hat{\tau}_v(t) \approx \tau_v(t).
+    \label{eq:eta-prediction}
+\end{equation}
+In this thesis, ETA refers to the predicted remaining duration $\hat{\tau}_v(t)$ in seconds. The corresponding predicted arrival timestamp is $t+\hat{\tau}_v(t)$. For a trip-start prediction, $t=T_v^{\mathrm{dep}}$ and the target becomes the total trip duration $T_v^{\mathrm{arr}}-T_v^{\mathrm{dep}}$.
 
-This thesis focuses on ETA as a route-aware, dynamic, graph-structured prediction task. The central claim is that accurate ETA requires more than a table of historical trip durations or a sequence of GPS points. A vehicle moves through a road network; its future travel time depends on the route it will follow, the local traffic around it, and the recent evolution of congestion on relevant roads. These ingredients are naturally graph-structured and temporal. Roads and junctions define the stable transport topology. Vehicles are moving entities whose interactions change from one moment to the next. Routes identify the subset and order of road segments that matter for a particular trip. Temporal history carries information about congestion buildup and dissipation that a single static snapshot cannot fully express.
+In navigation, dispatch, logistics, and passenger information systems, ETA is not only a descriptive output. It directly affects when users depart, which route they trust, how fleets are dispatched, and how delays propagate through operational decisions. When estimates are unstable or systematically inaccurate, users compensate by adding buffers, ignoring route recommendations, or abandoning the system's advice altogether~\cite{Laor2022,hoseinzadeh2020waze,amin-naseri2018waze}. At city scale, congestion-driven delay also carries economic, fuel, and emissions costs~\cite{INRIX2022Report,IEA2022Transport}. Improving ETA prediction is therefore a transportation reliability problem as much as a prediction problem: better estimates may come from improved sensing, cleaner data, better traffic models, route-aware algorithms, or learned predictors.
 
-The difficulty is that open research datasets rarely expose all of these ingredients together. Public trajectory datasets, such as the Porto taxi trajectory dataset~\cite{moreira2013porto}, provide real vehicle trips but typically record GPS traces rather than the road-network graph, local traffic state, and the route known by a navigation system at departure time. Public graph traffic datasets usually come from fixed sensors and support network-wide speed or flow forecasting rather than vehicle-level ETA with an explicit route~\cite{dcrnn2018,yu2018stgcn,wu2019graphwavenet}. Production systems such as Google Maps and Baidu's DuETA show that route-aware graph learning is valuable at scale~\cite{derrowpinion2021googlemaps,dueta2023}, but their training data, route logs, and implementation details are proprietary. This leaves a gap between what strong deployed systems can use and what open, reproducible research can evaluate.
+This thesis focuses on ETA as a route-aware, dynamic, graph-structured prediction task. Existing trajectory-based and sensor-based approaches have contributed substantially to ETA and traffic forecasting. The perspective explored here is complementary: modern connected navigation systems can often observe road-network structure, vehicle state, planned or inferred routes, and recent traffic evolution. These ingredients are naturally graph-structured and temporal. Roads and junctions define the stable topology. Vehicles move through it. Routes identify the road segments that matter for a trip. Temporal history captures congestion buildup and dissipation that a single snapshot may miss.
 
-The thesis addresses this gap by developing and evaluating a route-aware dynamic graph formulation for ETA prediction. The formulation is built around two complementary datasets. The first is a controlled SUMO simulation dataset~\cite{SUMO2018}. Simulation is used because it provides full observability: the road network, vehicle identities, planned routes, dynamic traffic state, and arrival labels are all available by construction. This makes it possible to create the kind of route-aware dynamic graph benchmark that is difficult to obtain from public real-world data. The second is Porto-G, a graph-converted version of the Porto taxi trajectory data. Porto is used because it is public, year-long, widely used in ETA research, and suitable for comparison with trajectory-native baselines such as DeepTTE and MetaTTE~\cite{deepTTE2018,wang2022metatte}. Converting Porto into the same graph schema tests whether the representation can also be built from noisy real trajectories rather than only from a simulator.
+The model studied in this thesis estimates ETA from the information available at prediction time. Later chapters formalize this as a function of the observed traffic history, the target vehicle, and its remaining route context when such route information is available.
 
-\section{Why Graph Representation Matters}
+Open research datasets rarely expose all of these ingredients together. Public trajectory datasets, such as Porto~\cite{moreira2013porto}, provide real trips but not usually road-graph state or planned routes. Public graph traffic datasets usually come from fixed sensors and support network-wide speed or flow forecasting rather than vehicle-level route-aware ETA~\cite{dcrnn2018,yu2018stgcn,wu2019graphwavenet}. Production systems such as Google Maps and DuETA show that route-aware graph learning is valuable at scale~\cite{derrowpinion2021googlemaps,dueta2023}, but their data and implementation details are proprietary.
+
+The thesis addresses this limitation with two complementary datasets. The first is a controlled SUMO simulation dataset~\cite{SUMO2018}, where the road network, vehicle identities, planned routes, dynamic traffic state, and labels are available by construction. The second is Porto-G, a graph conversion of the public Porto taxi trajectory data. Porto is useful because it is public, year-long, widely used in ETA research, and suitable for comparison with trajectory-native baselines such as DeepTTE and MetaTTE~\cite{deepTTE2018,wang2022metatte}.
+
+\section{Motivation and Research Gap}
+\label{sec:intro-motivation-gap}
+
+\subsection{Graph-Based Representation}
 \label{sec:intro-graph}
 
-Road traffic is organized by a network. Vehicles cannot move arbitrarily in the plane; they move along directed road segments connected by junctions, constrained by topology, speed limits, lane structure, and local interactions. A graph representation preserves these constraints explicitly. Junctions and road segments provide the static substrate, while vehicles and interaction edges can be added dynamically to represent the current traffic state.
+Road traffic is organized by a network. Vehicles cannot move arbitrarily in the plane. They move along directed road segments connected by junctions, constrained by topology, speed limits, lane structure, and local interactions. A graph representation preserves these constraints explicitly. Junctions and road segments provide the static substrate, while vehicles and interaction edges can be added dynamically to represent the current traffic state.
 
 This matters for ETA because traffic effects are local but not isolated. A slowdown on one road segment affects the vehicles currently on it, vehicles approaching it, and sometimes neighboring or downstream segments. Sensor-based graph models exploit this idea for traffic forecasting, where graph neural networks propagate information across road or sensor topology~\cite{dcrnn2018,yu2018stgcn,wu2019graphwavenet}. However, ETA for a specific vehicle also needs the state of that vehicle and its route. A graph representation can combine both views: the road network describes where traffic can propagate, and vehicle-centered dynamic nodes describe who is currently moving through the network.
 
-In this thesis, the graph is therefore not a decorative modeling choice. It is the representation that makes the ETA problem structurally aligned with the transportation system. It supports static road topology, time-varying road features, dynamic vehicle nodes, vehicle-to-road relations, vehicle-to-vehicle relations, and route-specific context in one model-facing object.
+In this thesis, the graph representation aligns the ETA task with the transportation system. It supports static road topology, time-varying road features, dynamic vehicle nodes, local relations, and route-specific context in one model-facing object.
 
-\section{Why Route Awareness Matters}
+\subsection{Route Awareness}
 \label{sec:intro-route}
 
 ETA is not determined by a vehicle's current location alone. Two vehicles may be near the same junction at the same time but follow different future paths. One may turn into a congested arterial road, while another may enter a faster bypass. A model that observes only the current state must infer the future route indirectly, often from historical regularities or destination features. A navigation system, by contrast, usually knows the planned route because it computed or selected it before departure.
 
-Route awareness exposes this missing information directly. The model receives the remaining path or route context of the vehicle, allowing it to focus on the roads that will actually be traversed. This reduces ambiguity: the same local state can lead to different ETAs depending on the route suffix. It also allows the model to combine local dynamic traffic with route-level structure. A slow road segment matters more if it lies on the vehicle's remaining route than if it is merely nearby.
+Fig.~\ref{fig:intro-route-awareness-eta} illustrates this point with the motivating scenario from the Smart Simulative Route paper~\cite{SmartSimulativeRoute2025}. At 07:30, Car~1 appears to have the faster route to the city through point~B, while Car~2 takes the longer route through point~C. Ten minutes later, vehicles from point~A have reached point~B and created congestion, so Car~1's ETA shifts from 07:55 to 08:15 while Car~2 remains at 08:05. The example shows why ETA should depend on expected future congestion along the intended route, not only on the road state observed at departure.
 
-This distinction is one reason production route-aware ETA systems are powerful~\cite{derrowpinion2021googlemaps,dueta2023}. The challenge for open research is that planned routes are rarely available in public trajectory datasets. The simulation dataset in this thesis provides planned routes directly, while Porto-G reconstructs route structure from observed trajectories. These two domains allow route awareness to be evaluated under both fully observed and reconstructed route conditions.
+Route awareness exposes this missing information directly. The model receives the remaining path or route context of the vehicle, allowing it to focus on the roads that will actually be traversed. This reduces ambiguity: the same local state can lead to different ETAs depending on the route suffix. It also allows the model to combine local dynamic traffic with route-level structure, distinguishing traffic that is directly relevant to the vehicle's future path from traffic that is only spatially close.
 
-\section{Why Temporality Matters}
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.82\textwidth]{figures/eta.png}
+    \caption{Route-aware ETA motivation under future congestion, reproduced from the Smart Simulative Route paper~\cite{SmartSimulativeRoute2025}.}
+    \label{fig:intro-route-awareness-eta}
+\end{figure}
+
+The challenge for open research is that planned routes are rarely available in public trajectory datasets. SUMO provides planned routes directly, while Porto-G reconstructs route structure from observed trajectories. These two domains allow route awareness to be evaluated under both fully observed and reconstructed route conditions.
+
+\subsection{Temporal Context}
 \label{sec:intro-temporal}
 
 Traffic is not independent from one snapshot to the next. Congestion builds, spills back, clears, and repeats in daily patterns. A single graph snapshot may show the current number of vehicles or average speed on a road, but it cannot fully reveal whether a road is recovering, deteriorating, or stable. Temporal context provides this missing direction of change.
 
-For ETA prediction, temporality is especially important because the label concerns the future. The vehicle will experience traffic conditions not only at the departure moment but throughout the route. Recent road-edge history can give a model evidence about congestion momentum and recurring temporal structure. In DSTRA-GNN, this is represented through temporal aggregation over road-edge states, so the model can combine current vehicle and route information with recent network evolution.
+For ETA prediction, temporality matters because the vehicle will experience future traffic along the route, not only the departure snapshot. Recent road-edge history gives evidence about congestion momentum and recurring temporal structure. DSTRA-GNN represents this through temporal aggregation over road-edge states.
 
-The experiments in this thesis evaluate temporality as an explicit factor rather than assuming it is useful. Ablation variants compare static graph models, dynamic graph models, route-aware models, temporal models, and the full temporal route-aware model. This allows the contribution of temporal context to be measured separately and in combination with route awareness.
+The experiments evaluate temporality explicitly through ablations that compare static, dynamic, route-aware, temporal, and full temporal route-aware variants.
 
-\section{Dataset Gap and Research Opportunity}
+\subsection{Dataset Gap and Research Opportunity}
 \label{sec:intro-gap}
 
-The research gap can be stated as follows: open ETA research lacks a public, reproducible setting that combines graph topology, per-vehicle dynamics, explicit route context, temporal snapshots, and ETA labels. Each existing family of datasets provides part of the picture. Trajectory datasets provide real trips but not a navigation-style route-aware graph state. Sensor datasets provide graph time series but not individual vehicle routes. Production systems use the desired ingredients but do not expose them.
+Open ETA research lacks a public, reproducible setting that combines graph topology, per-vehicle dynamics, explicit route context, temporal snapshots, and ETA labels. Trajectory datasets provide real trips but not route-aware graph state. Sensor datasets provide graph time series but not individual vehicle routes. Production systems use the desired ingredients but do not expose them.
 
-This gap motivates the use of SUMO simulation. Creating a simulation dataset is not merely an engineering convenience; it is a way to obtain a fully observed route-aware dynamic graph domain in which the representation and model can be tested cleanly. In simulation, vehicle routes are known, traffic state can be sampled at regular intervals, and labels can be generated consistently. This supports controlled ablations: if route features improve performance, or temporal features compound graph features, those effects can be measured under known data conditions.
+This motivates the use of SUMO simulation. In simulation, routes are known, traffic state can be sampled regularly, and labels can be generated consistently. This supports controlled ablations under known data conditions.
 
-At the same time, simulation alone is not sufficient. A model that works only on synthetic traffic may learn artifacts of the simulator. This motivates the Porto conversion path. Porto provides real GPS trajectories from a public and widely studied benchmark. By converting Porto trajectories into Porto-G, the thesis asks whether the same graph-native representation and model can operate on a real-world trajectory source, with the unavoidable noise and uncertainty of map matching and route reconstruction.
+Simulation alone is not sufficient. A model that works only on synthetic traffic may learn simulator-specific patterns. Porto-G therefore tests the same representation on real trajectories, with the noise and uncertainty of map matching and route reconstruction.
 
 \section{Research Questions}
 \label{sec:intro-rq}
@@ -54,25 +80,27 @@ The thesis is organized around four research questions:
     \item Can ETA data from controlled simulation and real trajectories be expressed through a shared route-aware dynamic graph representation?
     \item Does explicit route awareness improve graph-native ETA prediction compared with graph variants that omit the remaining route?
     \item Does temporal road-state context improve ETA prediction, and does it complement route-aware dynamic graph features?
-    \item Can a graph-native route-aware model trained on Porto-G achieve accuracy comparable to strong trajectory-native baselines trained on Porto-T?
+    \item Can a graph-native route-aware model trained on Porto-G achieve accuracy comparable to strong trajectory-native baselines trained on the original trajectory-based Porto representation?
 \end{enumerate}
 
 \section{Contributions}
 \label{sec:intro-contributions}
 
+The work presented here has led to three associated publications. The first establishes the route-aware simulation foundation~\cite{SmartSimulativeRoute2025}. The second presents the dataset generation and trajectory-conversion framework, including learnability evidence for the generated datasets~\cite{tordjman2026nids}. The third presents DSTRA-GNN and the main evaluation on SUMO and Porto-G~\cite{tordjman2026sncs}. The thesis expands these papers into a unified treatment of the representation, datasets, model, experiments, and limitations.
+
 The main contributions of the thesis are:
 
 \begin{enumerate}
-    \item A route-aware dynamic graph representation for vehicle-level ETA prediction, combining static road topology, dynamic vehicle state, interaction edges, remaining-route context, temporal snapshots, and ETA labels.
-    \item A controlled SUMO graph dataset designed to fill the absence of open route-aware dynamic graph ETA benchmarks, together with a Porto-G conversion of the public Porto taxi trajectory dataset.
-    \item A trajectory-to-graph conversion approach that reconstructs route structure from GPS traces using network preparation, repair, route matching, projection, snapshot aggregation, and label alignment.
-    \item DSTRA-GNN, a Dynamic Spatio-Temporal Route-Aware Graph Neural Network that combines graph encoding, route encoding, temporal aggregation, and a Mixture-of-Experts ETA prediction head.
-    \item An experimental evaluation that isolates graph, route, and temporal contributions through ablations on SUMO and Porto-G, and compares the full graph-native model with classical, graph-native, and trajectory-native baselines.
+    \item \textbf{Route-aware dynamic graph representation.} A vehicle-level ETA representation combining static road topology, dynamic vehicle state, interaction edges, remaining-route context, temporal snapshots, and ETA labels.
+    \item \textbf{Open graph ETA datasets.} A controlled SUMO graph dataset designed to fill the absence of open route-aware dynamic graph ETA benchmarks, together with Porto-G, a graph conversion of the public Porto taxi trajectory dataset.
+    \item \textbf{Trajectory-to-graph conversion.} A conversion approach that reconstructs route structure from GPS traces using network preparation, repair, route matching, projection, snapshot aggregation, and label alignment.
+    \item \textbf{DSTRA-GNN model.} A Dynamic Spatio-Temporal Route-Aware Graph Neural Network that combines graph encoding, route encoding, temporal aggregation, and a Mixture-of-Experts ETA prediction head.
+    \item \textbf{Component-level experimental evaluation.} An evaluation that isolates graph, route, and temporal contributions through ablations on SUMO and Porto-G, and compares the full graph-native model with classical, graph-native, and trajectory-native baselines.
 \end{enumerate}
 
-The dataset-generation and conversion software is treated as supporting infrastructure rather than as the thesis topic. The thesis explains the construction and conversion algorithms to the extent required for reproducibility and interpretation, while the main scientific focus remains the representation, model, and empirical evidence.
+The dataset-generation and conversion software is supporting infrastructure. The thesis explains the algorithms as needed for reproducibility, while the focus remains the representation, model, and evidence.
 
 \section{Thesis Structure}
 \label{sec:intro-structure}
 
-\Cref{chap:background} reviews ETA prediction, trajectory-native models, graph-based traffic forecasting, route-aware production systems, simulation, and the public-data gap. \Cref{chap:dataset} presents the dataset gap, the SUMO and Porto-G construction paths, and the shared graph representation. \Cref{chap:methodology} defines the ETA task and describes DSTRA-GNN. \Cref{chap:protocol} gives the datasets, splits, metrics, ablation variants, and baselines. \Cref{chap:results} presents the experimental results and analysis. \Cref{chap:discussion} discusses the findings, limitations, and future work.
+\Cref{sec2} presents the background and related work. \Cref{sec3} describes the graph representation, dataset construction, problem statement, and DSTRA-GNN model. \Cref{sec4} defines the experimental protocol, including datasets, splits, metrics, ablations, and baselines. \Cref{sec5} presents the results and analysis. \Cref{sec6} discusses the main findings and limitations. \Cref{sec7} concludes the thesis and outlines future work.

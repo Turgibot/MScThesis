@@ -1,4 +1,41 @@
-\chapter{Results and Analysis}
-\label{chap:results}
+\chapter{Discussion}\label{sec6}
 
-This chapter will present ablation studies, baseline comparisons, duration-bin analysis, and the role of graph structure, route awareness, and temporal context.
+This chapter interprets the results from Chapter~\ref{sec5}. The goal is to connect the empirical findings back to the thesis questions: what route intent adds, when dynamic edges help, why temporal context matters, and what the evaluation can and cannot support.
+
+\section{Route Intent}
+
+The ablation study shows that explicit route features are the largest non-temporal contributor within the tested graph variants. This pattern appears in both SUMO and Porto-G, even though the two datasets obtain routes differently. SUMO uses planned simulation routes, while Porto-G uses map-matched driven paths from observed taxi traces.
+
+The result should be interpreted carefully. The ablation grid tests route features when added to the dynamic graph family, not every possible route-only configuration. Within that tested family, the gains support the value of exposing remaining path structure rather than forcing the model to infer it indirectly from position, destination, or local traffic alone.
+
+Conceptually, this means ETA is not only a question of where the vehicle is now. It is also a question of which part of the network remains ahead of it. Route context helps the model distinguish traffic that is directly relevant to the future path from traffic that is only spatially nearby.
+
+\section{Dynamic Edges}
+
+Dynamic edges help less than route features, but they are not redundant. Their effect is stronger in SUMO than in Porto-G, which is consistent with the difference in observed vehicle density. SUMO contains a much denser simulated traffic mix, while Porto-G observes one taxi fleet and therefore misses many real vehicle interactions.
+
+This makes dynamic graph modeling partly an observability problem. If only a small fraction of vehicles are observed, many interaction edges are absent. If a dense connected-fleet or infrastructure sensor system is available, the same representation can carry richer local traffic context. The architecture is flexible, but the useful signal depends on the sensing regime.
+
+\section{Temporal Context}
+
+Temporal aggregation helps most when combined with route intent and dynamic context. Used alone, recent road-edge history gives the model useful but limited information. Used with the full route-aware dynamic graph, it helps the model connect the vehicle's future path with recent changes in road conditions.
+
+A snapshot tells the model what the road network looks like now. A short history gives evidence about direction of change. Congestion that is forming and congestion that is clearing can look similar in a single snapshot, but they imply different future travel times. The larger temporal gain on SUMO is consistent with its stronger simulated rush-hour structure.
+
+\section{Positioning Against the Literature}
+
+As discussed in Sect.~\ref{sec2}, headline numbers from related systems are not directly comparable across cities, label definitions, and time horizons. The thesis therefore uses a controlled Porto comparison with aligned calendar splits, duration range, and metrics. This comparison is still cross-representation: Porto-T is a trajectory dataset, while Porto-G is a duration-matched graph-converted population derived from the same public source.
+
+The conclusion is deliberately modest. Trajectory-native models remain strong when raw GPS traces are the primary available signal. DSTRA-GNN contributes a complementary route-aware graph setting that reaches the same accuracy band while enabling direct analysis of route, dynamic, and temporal components.
+
+\section{Fairness and Observability}
+
+Although SUMO is simulation-based, route-aware ETA and dispatch decisions can have distributional effects across a network. Better calibrated ETA estimates can support mobility reliability, but the present evaluation measures prediction accuracy rather than downstream emissions, accessibility, or equity outcomes. A natural extension is to report per-zone error breakdowns to check that gains are not concentrated in already-well-served areas. Porto-G lacks zone labels and would need an auxiliary geographic partition for this analysis.
+
+Several of the dynamic features used here, including \texttt{vehicles\_on\_road\_count}, interaction edges, and per-vehicle positions, presuppose a sensing capability such as GPS-equipped fleets or roadside infrastructure reporting vehicle counts and positions in near real time. SUMO provides this observability by construction. A real deployment would need to justify the same level of observation on privacy and data-governance grounds. Porto-G, being derived from individual taxi GPS traces, illustrates the kind of data such a deployment would require.
+
+\section{Limitations}
+
+The p95 filter removes SUMO's rare extreme-duration simulator tail, so the broader SUMO results describe the retained generated population rather than every possible simulated artifact. Porto-G covers a single taxi fleet in one city, has no zone semantics, and is a duration-matched converted subset of Porto-T rather than a trip-identical copy of the trajectory benchmark. Because Porto-G uses route reconstruction from observed traces rather than real navigation logs, no route re-planning events are observed.
+
+Finally, the dynamic-edge and temporal findings are based on a single real-world domain, Porto-G, at one density regime. Broader claims about density dependence require additional real-world cities once suitable open trajectory data becomes available. Future datasets with actual navigation routes, not only reconstructed driven paths, would also allow route awareness to be evaluated under route-choice and re-planning behavior.

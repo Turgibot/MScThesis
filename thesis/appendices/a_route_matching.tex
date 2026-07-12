@@ -1,4 +1,142 @@
 \chapter{Route Matching Details}
 \label{app:route-matching}
 
-This appendix will contain the full route-matching pseudocode and parameter notes.
+This appendix gives the route-matching details used for converting Porto-T trajectories into Porto-G graph routes. The main text describes the conversion at the level needed to understand the dataset and model. Here the focus is the mechanical procedure: how a raw GPS polyline is restricted to a search region, how candidate road edges are scored, how a legal route is extracted, and how the matched route is used to align vehicle state with graph snapshots.
+
+The goal of route matching in this thesis is not to recover the route that a navigation system would have recommended before the trip. The input is an already observed taxi trajectory. The goal is to reconstruct a plausible road-network path that is consistent with the observed GPS samples and can be represented as an ordered sequence of road-edge IDs. This sequence is later used to define \texttt{vehicle\_route\_left}, the route-awareness input to DSTRA-GNN.
+
+\section{Inputs and Outputs}
+
+For a single trip, the input is a GPS polyline
+\begin{equation}
+    P=(p_1,p_2,\ldots,p_m),
+\end{equation}
+where each point $p_i$ contains a location and timestamp. The road network is represented as a directed graph
+\begin{equation}
+    N=(V,E),
+\end{equation}
+where edges correspond to directed road segments and contain geometry, length, and heading information.
+
+The output is an ordered route
+\begin{equation}
+    R=(e_1,e_2,\ldots,e_q),
+\end{equation}
+where each $e_j\in E$ is a directed road edge. After the route is found, each GPS sample is projected onto $R$ so that the vehicle can be placed on a specific road edge at each converted snapshot.
+
+\section{Bounding-Box Subnetwork}
+
+Matching is not run on the full city network. Porto-G contains a large road graph, while a single taxi trip occupies only a small spatial footprint. Searching the whole graph for every trajectory would be slow and would also increase the number of implausible candidates.
+
+For each polyline $P$, an axis-aligned bounding box $B$ is built around the GPS samples, optionally with padding. The matcher then extracts a subnetwork
+\begin{equation}
+    N_{\mathrm{bb}}=(V_{\mathrm{bb}},E_{\mathrm{bb}}),
+\end{equation}
+containing all road edges whose geometry intersects $B$ and their incident junctions. Candidate scoring and route extraction are performed only inside $N_{\mathrm{bb}}$.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.90\linewidth]{figures/route_matching_bbox.png}
+    \caption{Bounding-box route-matching diagnostic. The search is restricted to the road subnetwork inside the trajectory footprint, reducing both computation and irrelevant candidate edges.}
+    \label{fig:app-route-bbox}
+\end{figure}
+
+\section{Candidate Scoring}
+
+The scoring pass compares each GPS segment
+\begin{equation}
+    s_i=(p_i,p_{i+1})
+\end{equation}
+with road edges inside $E_{\mathrm{bb}}$. The heading of segment $s_i$ is denoted by $\phi_i$, and the heading of road edge $e$ is denoted by $\psi_e$. Edges with heading gap greater than
+\begin{equation}
+    \theta_{\max}=\pi/9
+\end{equation}
+are discarded for that segment. This threshold keeps edges whose direction is roughly compatible with the observed movement.
+
+For the remaining edges, the score is
+\begin{equation}
+    r_e = \lambda \delta_e + \frac{1}{2}\big(d(p_i,e)+d(p_{i+1},e)\big),
+\end{equation}
+where $\delta_e=|\phi_i-\psi_e|$ is the heading gap and $d(p,e)$ is the distance from point $p$ to the edge geometry. Lower scores are better. The first term rewards heading agreement. The second term rewards spatial proximity to both endpoints of the GPS segment.
+
+For each GPS segment, the best $k$ edges become primary candidates with tier 1. The next $j$ edges become secondary candidates with tier 10. All other edges retain tier 1000. If an edge is selected as primary for any segment, it remains tier 1. This prevents a later secondary match from weakening an earlier strong match.
+
+\begin{algorithm}[t]
+\caption{Appendix scoring pass for a GPS polyline}
+\label{alg:app-route-edge-weights}
+\begin{algorithmic}[1]
+\Require Polyline $P=(p_1,\ldots,p_m)$, bounding-box subnetwork $N_{\mathrm{bb}}=(V_{\mathrm{bb}},E_{\mathrm{bb}})$ with edge headings $\psi_e$, integers $k,j\ge1$, angle threshold $\theta_{\max}=\pi/9$, trade-off $\lambda>0$.
+\Ensure Tier $w(e)\in\{1,10,1000\}$ for every $e\in E_{\mathrm{bb}}$.
+\State $w(e)\gets 1000$ for all $e\in E_{\mathrm{bb}}$
+\For{each segment $s_i=(p_i,p_{i+1})$, $i=1,\ldots,m-1$}
+    \State $\phi_i \gets$ heading of $s_i$, \quad $\mathcal{C}\gets\emptyset$
+    \For{each edge $e\in E_{\mathrm{bb}}$ with heading gap $\delta_e=|\phi_i-\psi_e|\le\theta_{\max}$}
+        \State $r_e \gets \lambda\delta_e + \tfrac{1}{2}\big(d(p_i,e)+d(p_{i+1},e)\big)$
+        \State Add $e$ to $\mathcal{C}$
+    \EndFor
+    \State Sort $\mathcal{C}$ by increasing $r_e$
+    \State Let $\mathrm{Top}_i$ be the first $k$ edges and $\mathrm{Sec}_i$ the next $j$ edges
+    \State $w(e)\gets 1$ for $e\in\mathrm{Top}_i$
+    \State $w(e)\gets\min(w(e),10)$ for $e\in\mathrm{Sec}_i$
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\section{Route Extraction}
+
+The scoring pass alone does not guarantee a continuous legal route. A road edge can be locally close to a GPS segment but still not connect properly to the next candidate. The routing pass therefore searches for a low-cost path through the road network.
+
+The primary candidates for the first GPS segment, $\mathrm{Top}_1$, define possible start edges. The primary candidates for the last GPS segment, $\mathrm{Top}_{m-1}$, define the goal set. A* is run once from each primary start edge. Each run stops as soon as it reaches any primary goal edge. The edge cost is tier-weighted:
+\begin{equation}
+    c(e)=w(e)\cdot\mathrm{len}(e).
+\end{equation}
+The heuristic is Euclidean distance to the final GPS point $p_m$. The route with the lowest total cost among the $k$ runs is returned.
+
+\begin{algorithm}[t]
+\caption{Appendix route extraction by multi-start A$^\ast$}
+\label{alg:app-route-astar}
+\begin{algorithmic}[1]
+\Require $N_{\mathrm{bb}}$ with tiers $w(e)$, primary sets $\mathrm{Top}_1,\mathrm{Top}_{m-1}$ from Algorithm~\ref{alg:app-route-edge-weights}, trip endpoint $p_m$.
+\Ensure Lowest-cost route among $k$ multi-start runs.
+\State Goal set $G \gets \mathrm{Top}_{m-1}$
+\For{each start edge $e\in \mathrm{Top}_1$}
+    \State Run A$^\ast$ from $e$ with cost $c(e')=w(e')\cdot\mathrm{len}(e')$
+    \State Use Euclidean distance to $p_m$ as the heuristic
+    \State Stop as soon as the search reaches any edge in $G$
+\EndFor
+\State \Return the cheapest of the $k$ resulting routes
+\end{algorithmic}
+\end{algorithm}
+
+\section{Projection and Snapshot Alignment}
+
+After route extraction, each GPS sample is projected onto the matched route. Projection has two purposes. First, it assigns the vehicle to a road edge at each timestamp. Second, it gives a position along the route, allowing the converter to determine which edge is current and which route suffix remains.
+
+The converted graph snapshots use a 30-second sampling period. When GPS timestamps do not fall exactly on snapshot times, vehicle position and speed are interpolated from nearby samples along the matched route. The resulting snapshot contains the vehicle node, its current edge, its speed and progress features, and its remaining route sequence. This is the point where the trajectory representation becomes the graph representation used by Porto-G.
+
+\section{Trajectory Splitting and Failure Cases}
+
+Some raw trajectories contain large GPS jumps, missing samples, or points that are inconsistent with the road network. A single outlying point can force the matcher to search for an implausible detour. The conversion workflow therefore supports splitting a trajectory at large invalid jumps and matching the resulting segments separately. Fig.~\ref{fig:app-route-split} shows the diagnostic idea.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.90\linewidth]{figures/route_matching_split.png}
+    \caption{Route-matching diagnostic with trajectory splitting. Large jumps or outlying samples can be separated before matching so that each segment is aligned to a plausible road-network route.}
+    \label{fig:app-route-split}
+\end{figure}
+
+Matching can still fail. Common failure cases include a bounding box that does not contain a connected path between candidate start and goal edges, GPS samples that are too sparse or noisy, one-way restrictions that contradict the observed trace, and road-network mismatches between the map and the actual driven path. Failed trajectories are excluded from Porto-G. This is why Chapter~\ref{sec3} uses duration matching after conversion: the successfully converted population must be checked against the original Porto-T distribution.
+
+\section{Parameter Notes}
+
+The important route-matching parameters are:
+\begin{itemize}
+    \item $k$: the number of primary candidates retained per GPS segment.
+    \item $j$: the number of secondary candidates retained per GPS segment.
+    \item $\theta_{\max}$: the maximum allowed heading gap. In this work, $\theta_{\max}=\pi/9$.
+    \item $\lambda$: the trade-off between heading disagreement and spatial distance in candidate scoring.
+    \item bounding-box padding: the spatial margin added around the GPS polyline before extracting $N_{\mathrm{bb}}$.
+\end{itemize}
+
+Increasing $k$ and $j$ makes the matcher more tolerant of noise but increases search cost and may admit unrelated roads. Tightening $\theta_{\max}$ reduces false matches on parallel or nearby roads, but may reject valid candidates when GPS headings are noisy or sampling is sparse. Increasing bounding-box padding helps when a trajectory has GPS drift near the route boundary, but also increases the number of candidate edges.
+
+The implementation details of the conversion workflow are supporting infrastructure rather than the main thesis topic. The scientific role of route matching here is to produce a graph-compatible route representation from public trajectories so that route-aware graph ETA can be evaluated outside pure simulation.

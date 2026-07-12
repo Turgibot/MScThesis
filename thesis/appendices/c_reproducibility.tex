@@ -1,4 +1,180 @@
 \chapter{Reproducibility Notes}
 \label{app:reproducibility}
 
-This appendix will collect dataset links, repository links, commit identifiers, training settings, and baseline implementation notes.
+This appendix collects the practical details needed to reproduce the datasets, training protocol, and reported comparisons. The dataset-generation and evaluation software are supporting infrastructure for the thesis. They are documented here so the experimental path is transparent, while the main thesis remains focused on the representation, model, and evidence.
+
+\section{Public Artifacts}
+
+The work uses the following public or intended-public artifacts:
+\begin{itemize}
+    \item \textbf{SUMO graph dataset}: the simulation-derived dynamic graph dataset is available as the 3-Zone City Traffic Simulation Dataset~\cite{tordjman2026sumokaggle}.
+    \item \textbf{Porto-G graph dataset}: the graph-converted Porto taxi dataset is available as Porto Taxi Converted to Graph Snapshots~\cite{tordjman2026portokaggle}.
+    \item \textbf{Dataset generation and conversion code}: the SUMO Data Generator repository contains the dataset-generation and conversion tooling~\cite{sumo_data_generator}.
+    \item \textbf{Evaluation environment}: TrafficLab contains the testing environment used for model validation workflows~\cite{trafficlab}.
+\end{itemize}
+
+The accepted NiDS paper describes the dataset generation and conversion workflow in more detail~\cite{tordjman2026nids}. The accepted SNCS paper describes the DSTRA-GNN model and the reported experimental campaign~\cite{tordjman2026sncs}. The DOI for the NiDS paper should be added to the bibliography once it is published.
+
+\section{Dataset Views}
+
+Three dataset views are used in the thesis:
+\begin{itemize}
+    \item \textbf{SUMO}: a controlled simulation-derived graph dataset with known topology, vehicle states, routes, and labels.
+    \item \textbf{Porto-G}: a graph-converted representation derived from Porto taxi trajectories, using route matching and duration matching.
+    \item \textbf{Porto-T}: the filtered trajectory-native view of the Porto taxi dataset used for trajectory baselines.
+\end{itemize}
+
+SUMO and Porto-G share the graph schema described in Appendix~\ref{app:feature-schema}. Porto-T does not use graph snapshots. It is retained so trajectory-native baselines such as DeepTTE and MetaTTE can be evaluated on the original trajectory representation under the aligned split and duration protocol.
+
+\section{Splits}
+
+All reported results use chronological splits.
+
+\begin{table}[t]
+    \centering
+    \caption{Train, validation, and test splits used in the thesis.}
+    \label{tab:app-repro-splits}
+    {\footnotesize\setlength{\tabcolsep}{5pt}%
+    \begin{tabular}{@{}llll@{}}
+        \toprule
+        \textbf{Dataset} & \textbf{Train} & \textbf{Validation} & \textbf{Test} \\
+        \midrule
+        SUMO & weeks 1--2 & week 3 & week 4 \\
+        Porto-T & 2013-07-01--2014-02-28 & 2014-03-01--2014-04-01 & 2014-05-01--2014-07-01 \\
+        Porto-G & inherited from Porto-T & inherited from Porto-T & inherited from Porto-T \\
+        \bottomrule
+    \end{tabular}}%
+\end{table}
+
+For graph datasets, windows are not allowed to cross split boundaries. The first $H-1$ snapshots of each split are discarded when constructing graph windows so that the temporal context of a validation or test prediction does not include training snapshots.
+
+\section{Filtering and Evaluation Populations}
+
+The Porto protocol follows the duration and distance filtering described in Chapter~\ref{sec3}. Porto-T and Porto-G are evaluated in the shared protocol range:
+\begin{equation}
+    y \in [315,945] \text{ seconds}.
+\end{equation}
+Porto-G is additionally duration-matched to Porto-T after conversion to reduce skew introduced by route-matching failures.
+
+SUMO is reported in two views:
+\begin{itemize}
+    \item \textbf{Protocol range}: trip-start predictions restricted to the shared $[315,945]$ second range.
+    \item \textbf{p95-filtered population}: retained SUMO trips with trip-start duration at most 2,587 seconds.
+\end{itemize}
+
+The protocol-range view supports comparison with Porto. The p95-filtered view reports performance on a broader retained simulation population after removing the rare extreme-duration simulator tail.
+
+\section{Training Hyperparameters}
+
+The DSTRA-GNN training configuration is shared across SUMO and Porto-G unless otherwise noted.
+
+\begin{table}[t]
+    \centering
+    \caption{DSTRA-GNN training hyperparameters.}
+    \label{tab:app-repro-hparams}
+    {\footnotesize\setlength{\tabcolsep}{5pt}%
+    \begin{tabular}{@{}ll@{}}
+        \toprule
+        \textbf{Setting} & \textbf{Value} \\
+        \midrule
+        Optimizer & AdamW \\
+        Learning rate & $10^{-3}$ \\
+        Weight decay & $10^{-2}$ \\
+        Schedule & linear warmup then cosine annealing \\
+        $T_{\mathrm{max}}$ & 200 \\
+        Batch size & 2 graph windows \\
+        Epochs & 200 \\
+        Graph window length & $H=30$ snapshots \\
+        Graph window stride & 10 snapshots \\
+        Snapshot period & 30 seconds \\
+        Main seeds & 42, 43, 44 for A3--A6 \\
+        Reference seeds & seed 42 for A1--A2 \\
+        Router temperature & 1.2 \\
+        Router logit noise & 0.15 during training \\
+        Load-balancing weight & $\lambda_{\mathrm{lb}}=0.05$ \\
+        Optional KL weight & $\lambda_{\mathrm{kl}}=0.002$ \\
+        \bottomrule
+    \end{tabular}}%
+\end{table}
+
+Validation is used only for early stopping and checkpoint selection. All headline metrics are computed on the held-out test split after selecting the checkpoint with the lowest validation MAE for the corresponding seed.
+
+\section{Target Transformation and Metrics}
+
+Training uses the normalized log target
+\begin{equation}
+    y_{\log}=\log(1+y_{\mathrm{sec}})
+\end{equation}
+followed by training-set standardization:
+\begin{equation}
+    y_{\log,z}=\frac{y_{\log}-\mu}{\sigma}.
+\end{equation}
+The parameters $\mu$ and $\sigma$ are computed on the training split only. Model outputs are transformed back to seconds before reporting metrics.
+
+The reported metrics are MAE, RMSE, and MAPE. MAE and RMSE are reported in seconds. MAPE is computed directly from stored predictions and ground-truth labels after converting predictions back to seconds.
+
+\section{Model Configuration}
+
+The full DSTRA-GNN model uses:
+\begin{itemize}
+    \item a two-layer GATv2 graph encoder with edge features,
+    \item hidden size 128,
+    \item four attention heads per graph layer,
+    \item GELU activations,
+    \item LayerNorm residual connections,
+    \item dropout 0.1,
+    \item route edge-ID embeddings of dimension 64,
+    \item a single-layer GRU temporal aggregator with hidden size 128,
+    \item a fusion MLP with hidden size 256 and output size 192,
+    \item a six-expert sparse Mixture-of-Experts head with Top-$k=2$ routing.
+\end{itemize}
+
+The six-expert setting is used as one shared default across SUMO and Porto-G. It is not separately tuned per dataset.
+
+\section{Ablation Variants}
+
+The ablation variants are:
+\begin{itemize}
+    \item \texttt{base\_graph}: static road graph only.
+    \item \texttt{dynamic\_graph}: static graph plus dynamic traversal and interaction edges.
+    \item \texttt{route\_aware\_graph}: dynamic graph plus route encoder.
+    \item \texttt{temporal\_base}: static graph plus temporal road-edge aggregation.
+    \item \texttt{temporal\_dynamic}: dynamic graph plus temporal road-edge aggregation.
+    \item \texttt{temporal\_route\_aware}: full model with dynamic edges, route encoder, and temporal aggregation.
+\end{itemize}
+
+These variants are evaluated independently on SUMO and Porto-G. A3--A6 report mean and standard deviation across seeds 42, 43, and 44 for MAE and RMSE. A1--A2 are reported for seed 42 only.
+
+\section{Baseline Notes}
+
+The baseline ladder includes classical, tabular, trajectory-native, and graph-native methods:
+\begin{itemize}
+    \item AVG, LR, and GBM use trip-level or route-geometry features.
+    \item TEMP, DeepTTE, MetaTTE, WDR, and STNN use Porto-T trajectory inputs.
+    \item Route-sum, DCRNN, and DSTRA-GNN use graph inputs on Porto-G or SUMO.
+\end{itemize}
+
+The Porto baseline comparison is a cross-representation comparison. Porto-T and Porto-G originate from the same raw Porto taxi dataset, but they are not exact trip-identical test populations. Captions and discussion in Chapter~\ref{sec5} label the input format explicitly to avoid treating the comparison as paired trip-identical evaluation.
+
+\section{Compute and Runtime}
+
+Training was performed on a single NVIDIA RTX 5080 GPU. At batch size 2, one training step takes approximately 0.18 seconds on SUMO and a comparable time on Porto-G. A full run completes within a few hours per seed and variant. Inference on the full Porto-G test split runs at approximately 58 windows per second, about 17 ms per window at batch size 1 including data loading.
+
+The batch unit is a graph window, not a single vehicle. Each window emits one prediction for every active vehicle in its final snapshot.
+
+\section{Reproduction Checklist}
+
+To reproduce the main experimental path:
+\begin{enumerate}
+    \item Obtain SUMO and Porto-G from the public dataset artifacts~\cite{tordjman2026sumokaggle,tordjman2026portokaggle}.
+    \item Obtain the source Porto taxi trajectories for Porto-T construction~\cite{moreira2013porto}.
+    \item Use the dataset-generation and conversion tooling for graph construction if regenerating the datasets~\cite{sumo_data_generator}.
+    \item Apply the chronological splits listed in Table~\ref{tab:app-repro-splits}.
+    \item Construct graph windows with $H=30$ and stride 10, discarding split-boundary windows.
+    \item Train DSTRA-GNN variants with the hyperparameters in Table~\ref{tab:app-repro-hparams}.
+    \item Select checkpoints using validation MAE only.
+    \item Report final MAE, RMSE, and MAPE on the held-out test split.
+    \item Keep Porto-G and Porto-T comparisons labeled by representation.
+\end{enumerate}
+
+The DSTRA-GNN model, Porto-G conversion pipeline, training scripts, and retrained baselines used for the SNCS results were identified in the paper materials at commit \texttt{a45a089}. The thesis repository contains the written thesis and associated publication sources, while the model and dataset-generation repositories are the reproducibility artifacts for execution.

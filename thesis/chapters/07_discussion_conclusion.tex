@@ -1,4 +1,23 @@
-\chapter{Discussion, Limitations, and Conclusion}
-\label{chap:discussion}
+\chapter{Conclusion}\label{sec7}
 
-This chapter will discuss the scientific interpretation of the results, limitations of SUMO and Porto-G, practical implications, future work, and final conclusions.
+This thesis studied ETA prediction as a dynamic, route-aware, graph-structured problem. It asked whether road topology, vehicle state, remaining routes, and recent traffic evolution can be represented in a public and reproducible way, and whether a graph-native model can use them effectively for vehicle-level ETA prediction.
+
+The first contribution is the representation and dataset construction. The thesis uses a shared dynamic graph schema in which static junctions and road edges define the network, dynamic vehicle nodes represent active trips, interaction edges capture local vehicle context, and each vehicle carries an explicit remaining-route sequence. SUMO instantiates this schema in a controlled simulation setting. Porto-G instantiates it through a graph conversion of public Porto taxi trajectories. Porto-T is retained as the trajectory-native view used for baseline comparison. The dataset construction and validation are supported by the accepted NiDS contribution~\cite{tordjman2026nids}.
+
+The second contribution is DSTRA-GNN, a dynamic spatio-temporal route-aware graph neural network for ETA prediction, presented in the accepted SNCS paper~\cite{tordjman2026sncs}. The model combines graph encoding, route encoding, temporal aggregation, and a sparse Mixture-of-Experts head. These components reflect the thesis claim that ETA depends on where the vehicle is, where it is going, and how traffic has recently been evolving.
+
+The empirical results support the value of the three main modeling ingredients. Across six ablation variants, route awareness and GRU-based temporal context provide consistent, compounding gains. Under the shared protocol range, the full model reduces MAE from 93.29\,s to 68.05\,s on Porto-G and from 80.10\,s to 54.75\,s on SUMO. On the broader p95-filtered SUMO population, it remains the strongest evaluated variant at 72.44\,s MAE and outperforms the applicable AVG, LR, GBM, Route-sum, and DCRNN baselines. On Porto, DSTRA-GNN falls in the same accuracy band as trajectory-native deep baselines such as DeepTTE and MetaTTE, while using a duration-matched graph-native representation with explicit remaining-route state.
+
+\section{Key Takeaways}
+
+First, ETA benefits from making route context explicit. Across both SUMO and Porto-G, the model improves when it receives the remaining route rather than relying only on current position, destination-related features, or local graph state.
+
+Second, dynamic vehicle interactions and temporal road-state history add useful but data-dependent signal. Dynamic edges help most when the observed traffic is dense enough to expose meaningful local interactions, while temporal context is most effective when combined with route-aware and dynamic graph information.
+
+Third, graph-native ETA should be seen as complementary to trajectory-native ETA rather than as a universal replacement. Trajectory-native models remain strong for public GPS traces, but a route-aware graph representation can reach the same accuracy band while making topology, route intent, dynamic traffic state, and temporal context directly analyzable.
+
+These findings should be read with the limitations discussed in Chapter~\ref{sec6}. SUMO is controlled and fully observable, but simulated. Porto-G is real, but sparse, map-matched, and derived from a single taxi fleet rather than from actual navigation route logs. The Porto-G and Porto-T comparison is aligned by calendar split and duration range, but it is not trip-identical. Even with these limitations, the results show that public route-aware dynamic graph ETA is feasible and empirically competitive.
+
+Future work should extend the evaluation to additional real-world cities as dense open trajectory datasets become available. It should also study density-stratified dynamic-edge behavior, route re-planning, uncertainty-aware ETA heads, route-segment-level auxiliary supervision, and per-zone error analysis. These directions would test whether the same conclusions hold when vehicle density, road topology, driver behavior, and route choice differ from SUMO and Porto.
+
+The thesis therefore closes with a practical conclusion: route awareness, graph representation, and temporal context are not only production-system conveniences. They can be studied in an open research setting when the data is represented carefully. DSTRA-GNN and the SUMO/Porto-G evaluation path provide one step toward that setting.
