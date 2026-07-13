@@ -794,7 +794,7 @@ Explain:
 ### Also check
 - Chapter 5 interpretation of DCRNN performance.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
