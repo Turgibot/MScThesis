@@ -305,7 +305,7 @@ Make the equations, prose, figure, and code agree.
 - Appendix B edge schema.
 - Any complexity or architecture description referring to \(E_t\).
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 

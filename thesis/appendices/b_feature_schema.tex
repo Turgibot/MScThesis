@@ -100,8 +100,8 @@ The road-edge feature vector has dimension 7 in both SUMO and Porto-G. Static at
 
 Dynamic edges encode relations involving active vehicles. The main dynamic relation types are:
 \begin{itemize}
-    \item \textbf{Traversal edges}: edges from a source junction to the first vehicle on a road segment, and from the last vehicle to the destination junction.
-    \item \textbf{Interaction edges}: edges between consecutive vehicles on the same road segment.
+    \item \textbf{Traversal edges}: directed edges from a source junction to the first vehicle on a road segment, and from the last vehicle to the destination junction.
+    \item \textbf{Interaction edges}: directed edges between consecutive vehicles on the same road segment, following the legal travel direction.
 \end{itemize}
 
 Interaction edges use a distance-based weight
