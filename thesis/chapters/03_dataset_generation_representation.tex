@@ -377,6 +377,6 @@ where $\texttt{route\_left}_t$ is each vehicle's remaining route as of the final
 \mathcal{L}_{\text{MAE}} = \frac{1}{|\mathcal{V}_t|}\sum_{i\in\mathcal{V}_t} \big| \hat{y}_t[i] - y_t[i] \big|.
 \end{equation}
 
-This formulation is vehicle-centered. A single graph window may contain many active vehicles, and the model emits one ETA per vehicle in the final snapshot. The graph context is shared, but the prediction is individualized through each vehicle's embedding and remaining route.
+This formulation is vehicle-centered. A single graph window may contain many active vehicles sharing the same graph context, while each prediction is individualized through that vehicle's embedding and remaining route.
 
 The formulation also separates observation from label generation. The model observes the graph window and the final-snapshot route suffix. The target $y_t[i]$ is computed from the actual remaining travel time of vehicle $i$ after time $t$. During inference, this future travel time is unknown, which is exactly the quantity the model estimates.
