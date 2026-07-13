@@ -1327,7 +1327,7 @@ Add a complete table with:
 - missing/default value;
 - model component consuming it.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 

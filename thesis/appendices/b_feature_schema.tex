@@ -5,6 +5,36 @@ This appendix summarizes the graph feature schema used by SUMO and Porto-G. The 
 
 All features are computed from information available at the prediction snapshot. Future arrival time is used only as the supervised label. Future speed, future congestion, and future route changes are not used as input features.
 
+\section{Model-Facing Tensor Schema}
+
+Table~\ref{tab:app-model-tensor-schema} summarizes the tensors actually consumed by DSTRA-GNN. Let $N_j$ be the number of active junction nodes in the final snapshot, $N_v$ the number of active vehicles, $N_e$ the number of active road edges in the final snapshot, and $H$ the graph-window length.
+
+\begin{table}[p]
+    \centering
+    \caption{Model-facing tensor schema used by DSTRA-GNN.}
+    \label{tab:app-model-tensor-schema}
+    {\scriptsize\setlength{\tabcolsep}{3pt}%
+    \begin{tabular}{@{}p{2.4cm}p{2.4cm}p{1.7cm}p{4.3cm}p{3.2cm}@{}}
+        \toprule
+        \textbf{Field} & \textbf{Type / shape} & \textbf{Availability} & \textbf{Normalization / default} & \textbf{Consumed by} \\
+        \midrule
+        \texttt{junction.x} & Float tensor $(N_j,d_j)$, $d_j=10$ in SUMO, $d_j=6$ in Porto-G & SUMO, Porto-G & Coordinates min--max normalized; degree normalized by maximum degree; type and zone one-hot; absent Porto-G zones give no zone columns & Junction projection and heterogeneous GATv2 encoder \\
+        \texttt{vehicle.x} & Float tensor $(N_v,d_v)$, $d_v=22$ in SUMO, $d_v=18$ in Porto-G & SUMO, Porto-G & Speed normalized by network max speed; acceleration divided by 10; coordinates min--max normalized; route length left normalized within snapshot; demand z-scored from training statistics; occupancy capped by the training 99th percentile; missing values default to zero & Vehicle projection, heterogeneous GATv2 encoder, fusion input \\
+        Road \texttt{edge\_index} & Long tensor $(2,N_e)$ & SUMO, Porto-G & Directed source and destination junction indices for active road edges & Road relation in heterogeneous GATv2 encoder \\
+        Road \texttt{edge\_attr} & Float tensor $(N_e,7)$ & SUMO, Porto-G & Static channels: length, speed limit, lane count. Dynamic channels: average speed, density, demand, occupancy. Dynamic channels default to zero when unobserved & Road-edge-aware GATv2 convolutions \\
+        J2V \texttt{edge\_index} & Long tensor $(2,N_{j2v})$ & SUMO, Porto-G when dynamic edges are enabled & Built from dynamic edges with relation code 1; no edge-attribute tensor & Dynamic GATv2 relation \\
+        V2J \texttt{edge\_index} & Long tensor $(2,N_{v2j})$ & SUMO, Porto-G when dynamic edges are enabled & Built from dynamic edges with relation code 2; no edge-attribute tensor & Dynamic GATv2 relation \\
+        VV \texttt{edge\_index} & Long tensor $(2,N_{vv})$ & SUMO, Porto-G when dynamic edges are enabled & Built from dynamic edges with relation code 3; no edge-attribute tensor & Dynamic GATv2 relation \\
+        \texttt{vehicle.route\_left\_idx} & List of $N_v$ integer lists & SUMO, Porto-G when route encoder is enabled & Road-edge IDs are mapped to vocabulary indices; empty route lists produce the zero route vector & Route embedding and mean-pooling route encoder \\
+        \texttt{junction.temporal\_feats} & Float tensor $(N_e,H-1,4)$ & SUMO, Porto-G when temporal branch is enabled & Uses only dynamic road-edge channels: average speed, density, demand, occupancy, with the same normalization as road-edge dynamic features; missing observations default to zero & Transformer or GRU temporal aggregator \\
+        \texttt{vehicle.y\_raw} & Float tensor $(N_v)$ & SUMO, Porto-G & ETA in seconds; missing labels stored as NaN & Supervised target before log transformation \\
+        \texttt{vehicle.labeled\_mask} & Boolean tensor $(N_v)$ & SUMO, Porto-G & True when \texttt{vehicle.y\_raw} is present and passes any evaluation filter & Loss and metric masking \\
+        \bottomrule
+    \end{tabular}}%
+\end{table}
+
+Dynamic traversal and interaction relations are encoded structurally by their heterogeneous relation type. Their stored \texttt{from}, \texttt{to}, and \texttt{edge\_type} fields are used only to construct relation-specific edge-index tensors. Unlike persistent road edges, these relations do not carry edge attributes.
+
 \section{Node Types}
 
 The graph contains two node types:
