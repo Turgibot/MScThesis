@@ -16,7 +16,7 @@
 \draw[->] (e3) -- (proj);
 
 % GRU cell
-\node[mod, right=18mm of proj, minimum width=40mm] (gru) {GRU \newline (hidden $d{=}128$)};
+\node[mod, right=18mm of proj, minimum width=40mm] (gru) {GRU \newline (hidden edge dim)};
 \draw[->] (proj) -- (gru);
 
 % Take final hidden state

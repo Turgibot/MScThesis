@@ -239,7 +239,7 @@ The temporal aggregator processes the pre-final part of the window, $\{G_{t-H+1}
 \end{equation}
 where $d_{\mathrm{dyn}}$ is the dynamic road-state feature dimension. Each road edge therefore has a history describing recent traffic state, including speed, density, demand, and occupancy.
 
-A single-layer GRU~\cite{cho2014gru} processes each road-edge sequence. The final hidden state is a temporal summary for that edge. These edge summaries are normalized, projected to the edge-representation dimension $d_{\mathrm{edge}}$, and mean-pooled over all static road edges to produce one graph-level temporal context vector:
+A GRU~\cite{cho2014gru} processes each road-edge sequence. The final hidden state is a temporal summary for that edge. These edge summaries are normalized, projected to the edge-representation dimension $d_{\mathrm{edge}}$, and mean-pooled over all static road edges to produce one graph-level temporal context vector:
 \begin{equation}
     \mathbf{c}_t \in \mathbb{R}^{d_{\mathrm{edge}}}.
 \end{equation}
@@ -351,7 +351,7 @@ where $\hat{y}_i$ and $y_i$ are the predicted and true values in $y_{\log,z}$ sp
 \end{equation}
 where $\mathcal{L}_{\text{lb}}$ encourages uniform expert usage via importance/load terms from the router, and $p$ are routing probabilities. We set $\lambda_{\text{lb}}{=}0.05$, an optional $\lambda_{\text{kl}}{=}0.002$, a router temperature of 1.2, and additive Gaussian logit noise (std 0.15) during training.
 
-We train with AdamW~\cite{loshchilov2019adamw} (lr $10^{-3}$, weight decay $10^{-2}$), linear warmup then cosine annealing ($T_{\text{max}}{=}200$), batch size 2, 200 epochs. This configuration is shared by all six ablation variants on both SUMO and Porto-G, with no per-dataset or per-variant tuning, isolating the effect of the architectural toggles, defined in Sect.~\ref{sec:ablation-variants}, rather than per-run tuning. Training runs on a single NVIDIA RTX 5080 GPU at batch size 2: one step takes $\sim$0.18\,s on SUMO ($1{,}294$ road edges, up to $\sim$282 active vehicles per snapshot) and a comparable time on Porto-G (larger but sparser graphs, $\sim$10--15 active vehicles per snapshot), with a full run completing within a few hours per seed per variant and no training instability observed.
+We train with AdamW~\cite{loshchilov2019adamw} (lr $10^{-3}$, weight decay $10^{-2}$), a two-epoch linear warmup followed by cosine decay, batch size 6, and early stopping with patience 50 over a maximum of 500 epochs. The training scripts cap the number of gradient steps per epoch for tractability on the large snapshot datasets. This configuration is shared by all six ablation variants on both SUMO and Porto-G, with no per-dataset or per-variant tuning, isolating the effect of the architectural toggles, defined in Sect.~\ref{sec:ablation-variants}, rather than per-run tuning. Training runs on a single NVIDIA RTX 5080 GPU: one training step takes $\sim$0.18\,s on SUMO ($1{,}294$ road edges, up to $\sim$282 active vehicles per snapshot) and a comparable time on Porto-G (larger but sparser graphs, $\sim$10--15 active vehicles per snapshot), with a full run completing within a few hours per seed per variant and no training instability observed.
 
 For completeness, we report the following definitions used in evaluation:
 \begin{equation}

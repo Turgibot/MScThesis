@@ -124,7 +124,7 @@ The full DSTRA-GNN model uses:
     \item LayerNorm residual connections,
     \item dropout 0.1,
     \item route edge-ID embeddings of dimension 64,
-    \item a single-layer GRU temporal aggregator with hidden size 128,
+    \item a two-layer GRU temporal aggregator with hidden size 128,
     \item a fusion MLP with hidden size 256 and output size 192,
     \item a six-expert sparse Mixture-of-Experts head with Top-$k=2$ routing.
 \end{itemize}
@@ -159,7 +159,7 @@ The Porto baseline comparison is a cross-representation comparison. Porto-T and 
 
 \section{Compute and Runtime}
 
-Training was performed on a single NVIDIA RTX 5080 GPU. At batch size 2, one training step takes approximately 0.18 seconds on SUMO and a comparable time on Porto-G. A full run completes within a few hours per seed and variant. Inference on the full Porto-G test split runs at approximately 58 windows per second, about 17 ms per window at batch size 1 including data loading.
+Training was performed on a single NVIDIA RTX 5080 GPU. At training batch size 6, one optimization step takes approximately 0.18 seconds on SUMO and a comparable time on Porto-G. A full run completes within a few hours per seed and variant. Inference on the full Porto-G test split runs at approximately 58 windows per second, about 17 ms per window at batch size 1 including data loading.
 
 The batch unit is a graph window, not a single vehicle. Each window emits one prediction for every active vehicle in its final snapshot.
 
