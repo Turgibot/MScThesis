@@ -58,28 +58,7 @@ For the remaining edges, the score is
 \end{equation}
 where $\delta_e=|\phi_i-\psi_e|$ is the heading gap and $d(p,e)$ is the distance from point $p$ to the edge geometry. Lower scores are better. The first term rewards heading agreement. The second term rewards spatial proximity to both endpoints of the GPS segment.
 
-For each GPS segment, the best $k$ edges become primary candidates with tier 1. The next $j$ edges become secondary candidates with tier 10. All other edges retain tier 1000. If an edge is selected as primary for any segment, it remains tier 1. This prevents a later secondary match from weakening an earlier strong match.
-
-\begin{algorithm}[t]
-\caption{Appendix scoring pass for a GPS polyline}
-\label{alg:app-route-edge-weights}
-\begin{algorithmic}[1]
-\Require Polyline $P=(p_1,\ldots,p_m)$, bounding-box subnetwork $N_{\mathrm{bb}}=(V_{\mathrm{bb}},E_{\mathrm{bb}})$ with edge headings $\psi_e$, integers $k,j\ge1$, angle threshold $\theta_{\max}=\pi/9$, trade-off $\lambda>0$.
-\Ensure Tier $w(e)\in\{1,10,1000\}$ for every $e\in E_{\mathrm{bb}}$.
-\State $w(e)\gets 1000$ for all $e\in E_{\mathrm{bb}}$
-\For{each segment $s_i=(p_i,p_{i+1})$, $i=1,\ldots,m-1$}
-    \State $\phi_i \gets$ heading of $s_i$, \quad $\mathcal{C}\gets\emptyset$
-    \For{each edge $e\in E_{\mathrm{bb}}$ with heading gap $\delta_e=|\phi_i-\psi_e|\le\theta_{\max}$}
-        \State $r_e \gets \lambda\delta_e + \tfrac{1}{2}\big(d(p_i,e)+d(p_{i+1},e)\big)$
-        \State Add $e$ to $\mathcal{C}$
-    \EndFor
-    \State Sort $\mathcal{C}$ by increasing $r_e$
-    \State Let $\mathrm{Top}_i$ be the first $k$ edges and $\mathrm{Sec}_i$ the next $j$ edges
-    \State $w(e)\gets 1$ for $e\in\mathrm{Top}_i$
-    \State $w(e)\gets\min(w(e),10)$ for $e\in\mathrm{Sec}_i$
-\EndFor
-\end{algorithmic}
-\end{algorithm}
+For each GPS segment, the best $k$ edges become primary candidates with tier 1. The next $j$ edges become secondary candidates with tier 10. All other edges retain tier 1000. If an edge is selected as primary for any segment, it remains tier 1. This prevents a later secondary match from weakening an earlier strong match. The complete scoring pseudocode is given once in Algorithm~\ref{alg:route-edge-weights}.
 
 \section{Route Extraction}
 
@@ -89,23 +68,7 @@ The primary candidates for the first GPS segment, $\mathrm{Top}_1$, define possi
 \begin{equation}
     c(e)=w(e)\cdot\mathrm{len}(e).
 \end{equation}
-The heuristic is Euclidean distance to the final GPS point $p_m$. The route with the lowest total cost among the $k$ runs is returned.
-
-\begin{algorithm}[t]
-\caption{Appendix route extraction by multi-start A$^\ast$}
-\label{alg:app-route-astar}
-\begin{algorithmic}[1]
-\Require $N_{\mathrm{bb}}$ with tiers $w(e)$, primary sets $\mathrm{Top}_1,\mathrm{Top}_{m-1}$ from Algorithm~\ref{alg:app-route-edge-weights}, trip endpoint $p_m$.
-\Ensure Lowest-cost route among $k$ multi-start runs.
-\State Goal set $G \gets \mathrm{Top}_{m-1}$
-\For{each start edge $e\in \mathrm{Top}_1$}
-    \State Run A$^\ast$ from $e$ with cost $c(e')=w(e')\cdot\mathrm{len}(e')$
-    \State Use Euclidean distance to $p_m$ as the heuristic
-    \State Stop as soon as the search reaches any edge in $G$
-\EndFor
-\State \Return the cheapest of the $k$ resulting routes
-\end{algorithmic}
-\end{algorithm}
+The heuristic is Euclidean distance to the final GPS point $p_m$. The route with the lowest total cost among the $k$ runs is returned. Algorithm~\ref{alg:route-astar} gives the routing pseudocode; this appendix adds parameter and conversion details without duplicating the algorithm listing.
 
 \section{Projection and Snapshot Alignment}
 
