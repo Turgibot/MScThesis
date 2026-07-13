@@ -1038,7 +1038,7 @@ State exactly why:
 
 The explanation should connect directly to the sample-extraction protocol in Chapter 4.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
