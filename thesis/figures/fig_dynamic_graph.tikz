@@ -6,7 +6,7 @@
   roadedge/.style={-{Latex[length=2.2mm]}, thick, black},
   travedge/.style={-{Latex[length=2mm]}, thick, dashed, orange!75!black},
   interedge/.style={-{Latex[length=2mm]}, thick, dotted, red!65!black},
-  note/.style={font=\footnotesize, align=left}
+  note/.style={font=\scriptsize, align=left}
 }
 
 \begin{tikzpicture}[>=Latex]
@@ -42,9 +42,9 @@
 % --- Legend ---
 \begin{scope}[yshift=-1.55cm]
   % row 1: node types
-  \node[junc, scale=0.75] (lj) at (0,0) {};
+  \node[junc, scale=0.65] (lj) at (0,0) {};
   \node[note, anchor=west] at (0.35,0) {Junction node $V^j$};
-  \node[veh, scale=0.75] (lv) at (4.3,0) {};
+  \node[veh, scale=0.65] (lv) at (4.3,0) {};
   \node[note, anchor=west] at (4.65,0) {Vehicle node $V_t^v$};
 
   % row 2: edge types
