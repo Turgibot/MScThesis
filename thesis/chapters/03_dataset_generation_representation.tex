@@ -77,7 +77,7 @@ The feature design follows two principles. First, each feature must be available
     \end{tabular}
 \end{table}
 
-The 7-dimensional edge feature vector in Table~\ref{tab:node-edge-features} applies only to persistent road edges. Dynamic traversal and interaction edges are stored with \texttt{from}, \texttt{to}, and \texttt{edge\_type} fields. During loading, \texttt{from} and \texttt{to} are converted into source and destination indices, while \texttt{edge\_type} determines the heterogeneous relation: junction-to-vehicle, vehicle-to-junction, or vehicle-to-vehicle. These dynamic edges carry no additional edge-attribute vector and are not zero-padded to the road-edge feature dimension. Their type is represented structurally by the heterogeneous relation itself.
+The 7-dimensional edge feature vector in Table~\ref{tab:node-edge-features} applies only to persistent road edges. Dynamic traversal and interaction edges are stored with \texttt{from}, \texttt{to}, and \texttt{edge\_type} fields. During loading, \texttt{from} and \texttt{to} are converted into source and destination node indices, while \texttt{edge\_type} determines the heterogeneous relation: junction-to-vehicle, vehicle-to-junction, or vehicle-to-vehicle. These dynamic edges carry no additional edge-attribute vector and are not zero-padded to the road-edge feature dimension. Their type is represented structurally by the heterogeneous relation itself.
 
 \subsection{Route Intent}
 In addition to graph-based relations, each vehicle node carries a feature called \texttt{vehicle\_route\_left}: the ordered sequence of edge IDs remaining along its route, from the vehicle's current edge (exclusive) to its destination. The source of this route differs by dataset. In SUMO, we compute a single shortest path at trip start over $E^{\mathrm{road}}$ using fixed, pre-traffic edge costs and record its ordered edge-ID list. In Porto-G, the ordered route is obtained offline by converting the recorded GPS trajectory through the map-matching procedure described in Sect.~\ref{sec:porto-conversion}. Once the route is available in either domain, each snapshot uses the same representation: at snapshot $t$, we locate the vehicle's current edge within this list and take the suffix following it, which shrinks monotonically as the vehicle progresses. The sequence is summarized by the Route Encoder, shown in Fig.~\ref{fig:components}b (edge-ID embedding with mean pooling), and concatenated into the fused vehicle representation. No other route-derived input is used.
@@ -208,7 +208,7 @@ Let $N_t=|V_t|$ be the number of nodes in the final snapshot, $M_t=|E_t|$ the nu
         \toprule
         \textbf{Component} & \textbf{Input} & \textbf{Output} & \textbf{Purpose} \\
         \midrule
-        Graph encoder & $G_t$ with node features and 7-dim edge features & node embeddings in $\mathbb{R}^{N_t\times128}$ & encode topology and local traffic state \\
+        Graph encoder & $G_t$ with node features and road-edge attributes & node embeddings in $\mathbb{R}^{N_t\times128}$ & encode topology and local traffic state \\
         Vehicle selection & $\mathbb{R}^{N_t\times128}$ & $\mathbb{R}^{B_t\times128}$ & keep ETA target nodes only \\
         Route encoder & edge-ID sequence of length $L_i$ & route vector in $\mathbb{R}^{64}$ per vehicle & summarize remaining path \\
         Temporal aggregator & dynamic road-state sequence over $R$ road edges and $H{-}1$ snapshots & graph context vector & summarize recent network evolution \\
