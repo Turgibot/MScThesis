@@ -607,7 +607,7 @@ Avoid conflating route provenance with model-time route computation.
 - §3.3 leakage considerations.
 - Appendix B feature schema.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 

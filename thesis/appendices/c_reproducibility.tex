@@ -180,7 +180,7 @@ The Porto baseline comparison is a cross-representation comparison. Porto-T and 
 
 \section{Compute and Runtime}
 
-Training was performed on a single NVIDIA RTX 5080 GPU. At training batch size 6, one optimization step takes approximately 0.18 seconds on SUMO and a comparable time on Porto-G. A full run completes within a few hours per seed and variant. Inference on the full Porto-G test split runs at approximately 58 windows per second, about 17 ms per window at batch size 1 including data loading.
+Training was performed on a single NVIDIA RTX 5080 GPU. At training batch size 6, one optimization step takes approximately 0.18 seconds on SUMO and a comparable time on Porto-G. A full run completes within a few hours per seed and variant. Model-side inference on the full Porto-G test split runs at approximately 58 windows per second, about 17 ms per window at batch size 1, including dataset loading of the stored graph-window inputs. This excludes upstream data acquisition, SUMO simulation, Porto map matching, graph construction, route reconstruction, and other end-to-end deployment overhead.
 
 The batch unit is a graph window, not a single vehicle. Each window emits one prediction for every active vehicle in its final snapshot.
 
