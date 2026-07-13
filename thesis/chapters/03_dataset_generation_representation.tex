@@ -348,13 +348,13 @@ y_{log} = \log\big(1 + y_{sec}\big)
 \begin{equation}
 y_{log,z} = \frac{y_{log} - \mu}{\sigma}
 \end{equation}
-where $y_{sec}$ is the raw ETA in seconds and $(\mu,\sigma)$ are computed on the training set. The primary loss is MAE computed in this $y_{\log,z}$ space:
+where $y_{sec}$ is the raw ETA in seconds and $(\mu,\sigma)$ are computed on the training set. Let $z_i$ denote the normalized log target for vehicle $i$, and let $\hat{z}_i$ be the model output in the same target space. The primary training loss is MAE computed in this transformed space:
 \begin{equation}
-\mathcal{L}_{\text{MAE}} = \frac{1}{N}\sum_{i=1}^N \big| \hat{y}_i - y_i \big|,
+\mathcal{L}_{z\text{-MAE}} = \frac{1}{N}\sum_{i=1}^N \big| \hat{z}_i - z_i \big|,
 \end{equation}
-where $\hat{y}_i$ and $y_i$ are the predicted and true values in $y_{\log,z}$ space. Metrics (MAE, RMSE, MAPE) are reported after inverting to seconds. The optimization objective includes MoE load balancing and KL-to-uniform router regularization:
+Metrics (MAE, RMSE, MAPE) are reported only after inverting predictions back to seconds. The optimization objective includes MoE load balancing and KL-to-uniform router regularization:
 \begin{equation}
-\mathcal{L} = \mathcal{L}_{\text{MAE}} + 0.05\,\mathcal{L}_{\text{lb}} + 0.002\,\mathcal{L}_{\text{kl}}.
+\mathcal{L}_{\text{train}} = \mathcal{L}_{z\text{-MAE}} + 0.05\,\mathcal{L}_{\text{lb}} + 0.002\,\mathcal{L}_{\text{kl}}.
 \end{equation}
 Let $\pi_{i,e}$ be the full softmax router probability for expert $e$ before Top-$k$ masking. Expert importance is
 \begin{equation}
@@ -396,10 +396,11 @@ Given a temporal window of dynamic graphs $\mathcal{G}_{t-H+1:t}=\{G_{\tau}\}_{\
 \begin{equation}
 f_{\theta}\big(\mathcal{G}_{t-H+1:t},\,\texttt{route\_left}_t\big) \,\to\, \hat{\mathbf{y}}_t \in \mathbb{R}^{|V_t^v|},
 \end{equation}
-where $\texttt{route\_left}_t$ is each vehicle's remaining route as of the final snapshot $t$ only, and $\hat{\mathbf{y}}_t[i]$ is the ETA for vehicle $i\in V_t^v$. Training minimizes mean absolute error (MAE) over vehicles present at $t$:
+where $\texttt{route\_left}_t$ is each vehicle's remaining route as of the final snapshot $t$ only, and $\hat{\mathbf{y}}_t[i]$ is the predicted ETA for vehicle $i\in V_t^v$ after converting the model output back to seconds. The corresponding seconds-space evaluation MAE over vehicles present at $t$ is
 \begin{equation}
-\mathcal{L}_{\text{MAE}} = \frac{1}{|V_t^v|}\sum_{i\in V_t^v} \big| \hat{y}_t[i] - y_t[i] \big|.
+\mathrm{MAE}_{sec}(t) = \frac{1}{|V_t^v|}\sum_{i\in V_t^v} \big| \hat{y}_t[i] - y_t[i] \big|.
 \end{equation}
+The actual optimization loss is the normalized log-space objective defined in Sect.~\ref{sec:loss}, not this seconds-space reporting metric.
 
 This formulation is vehicle-centered. A single graph window may contain many active vehicles sharing the same graph context, while each prediction is individualized through that vehicle's embedding and remaining route.
 

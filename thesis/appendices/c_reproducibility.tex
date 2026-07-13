@@ -109,7 +109,7 @@ followed by training-set standardization:
 \begin{equation}
     y_{\log,z}=\frac{y_{\log}-\mu}{\sigma}.
 \end{equation}
-The parameters $\mu$ and $\sigma$ are computed on the training split only. Model outputs are transformed back to seconds before reporting metrics.
+The parameters $\mu$ and $\sigma$ are computed on the training split only. The training loss is computed in this normalized log space. Model outputs are transformed back to seconds before reporting metrics.
 
 The reported metrics are MAE, RMSE, and MAPE. MAE and RMSE are reported in seconds. MAPE is computed directly from stored predictions and ground-truth labels after converting predictions back to seconds.
 

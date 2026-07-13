@@ -559,7 +559,7 @@ Define separately:
 - Chapter 4 training protocol.
 - Appendix C.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
