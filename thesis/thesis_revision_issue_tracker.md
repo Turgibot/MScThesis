@@ -1444,7 +1444,7 @@ Check:
 - DOI accuracy;
 - foundational ML references added during revision.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
