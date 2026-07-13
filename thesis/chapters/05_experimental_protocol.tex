@@ -50,7 +50,7 @@ The shared protocol range is the cleanest place to compare domains because the t
 
 \begin{table}[t]
     \centering
-    \caption{Ablation study on SUMO (test set, p95-filtered population retaining vehicles with trip-start duration $\leq 2{,}587$\,s). Metrics are computed over retained vehicles' labeled test rows after the $H{=}30$ window boundary. A3--A6 report mean $\pm$ std across seeds 42/43/44. A1--A2 use seed 42 only. \textbf{Bold} = best per column.}
+    \caption{Ablation study on SUMO (test set, retrospectively defined p95-filtered population retaining vehicles with completed trip-start duration $\leq 2{,}587$\,s). Metrics are computed over retained vehicles' labeled test rows after the $H{=}30$ window boundary. A3--A6 report mean $\pm$ std across seeds 42/43/44. A1--A2 use seed 42 only. \textbf{Bold} = best per column.}
     \label{tab:ablation_sumo_p95}
     {\footnotesize\setlength{\tabcolsep}{4pt}%
     \begin{tabular}{@{}llccc@{}}
@@ -69,7 +69,7 @@ The shared protocol range is the cleanest place to compare domains because the t
 
 \begin{table}[t]
     \centering
-    \caption{External baseline comparison on SUMO (test set, p95-filtered population retaining vehicles with trip-start duration $\leq 2{,}587$\,s). Classical and graph-native baselines are evaluated over the same retained labeled test rows as Table~\ref{tab:ablation_sumo_p95}. \textbf{Bold} = best per column.}
+    \caption{External baseline comparison on SUMO (test set, retrospectively defined p95-filtered population retaining vehicles with completed trip-start duration $\leq 2{,}587$\,s). Classical and graph-native baselines are evaluated over the same retained labeled test rows as Table~\ref{tab:ablation_sumo_p95}. \textbf{Bold} = best per column.}
     \label{tab:baselines_sumo_p95}
     {\footnotesize\setlength{\tabcolsep}{4pt}%
     \begin{tabular}{@{}llccc@{}}

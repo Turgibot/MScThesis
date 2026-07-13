@@ -59,7 +59,7 @@ Porto-G is additionally duration-matched to Porto-T after conversion to reduce s
 SUMO is reported in two views:
 \begin{itemize}
     \item \textbf{Protocol range}: trip-start predictions restricted to the shared $[315,945]$ second range.
-    \item \textbf{p95-filtered population}: retained SUMO trips with trip-start duration at most 2,587 seconds.
+    \item \textbf{p95-filtered population}: retained SUMO trips whose completed trip-start duration is at most the 2,587 second p95 cutoff computed from the generated SUMO trip-duration distribution.
 \end{itemize}
 
 The protocol-range view supports comparison with Porto. The p95-filtered view reports performance on a broader retained simulation population after removing the rare extreme-duration simulator tail.
