@@ -261,10 +261,16 @@ For each vehicle $i$, the route input is the ordered sequence \texttt{vehicle\_r
 \begin{equation}
     \mathbf{r}_i = (e_{i,1}, e_{i,2}, \ldots, e_{i,L_i}).
 \end{equation}
-Each edge ID is mapped through a learned embedding table whose vocabulary size is the number of road edges in the dataset: 1,294 for SUMO and 79,160 for Porto-G, as shown in Table~\ref{tab:dataset-stats}. The embedding dimension is 64, so the embedded route has shape $\mathbb{R}^{L_i \times 64}$. Mean pooling over the route dimension gives one fixed-size route vector:
+Each edge ID is mapped through a learned embedding table whose vocabulary size is the number of road edges in the dataset: 1,294 for SUMO and 79,160 for Porto-G, as shown in Table~\ref{tab:dataset-stats}. The embedding dimension is 64, so the embedded route has shape $\mathbb{R}^{L_i \times 64}$. Mean pooling over the route dimension gives one fixed-size route vector, with an explicit zero-vector case for empty route suffixes:
 \begin{equation}
-    \mathbf{q}_i = \frac{1}{L_i}\sum_{\ell=1}^{L_i}\mathrm{Emb}(e_{i,\ell}) \in \mathbb{R}^{64}.
+    \mathbf{q}_i =
+    \begin{cases}
+        \frac{1}{L_i}\sum_{\ell=1}^{L_i}\mathrm{Emb}(e_{i,\ell}), & L_i>0,\\
+        \mathbf{0}, & L_i=0,
+    \end{cases}
+    \qquad \mathbf{q}_i\in\mathbb{R}^{64}.
 \end{equation}
+The empty case occurs when the vehicle is already on its final road edge, since the current edge is excluded from \texttt{vehicle\_route\_left}; the implementation represents this case by the zero route vector rather than by a learned empty-route token.
 For a batch of vehicles, the route encoder output is $\mathbf{Q}_t\in\mathbb{R}^{B_t\times64}$.
 
 The purpose of the route encoder is to expose future path intent. The graph encoder tells the model what the current traffic graph looks like. The route encoder tells it which road segments remain on each vehicle's path. Mean pooling is intentionally simple and efficient, and it worked well in the reported experiments. It is also a limitation: this route representation is order-insensitive, so it summarizes which edges remain but not their exact sequence beyond what the edge embeddings can indirectly encode. A sequence route encoder, such as a GRU or Transformer over edge IDs, is a natural future extension.

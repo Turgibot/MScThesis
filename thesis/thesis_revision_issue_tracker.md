@@ -406,7 +406,7 @@ Update the equation if necessary.
 - Appendix C/reproducibility.
 - Dataset schema if empty lists are possible.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
