@@ -1418,7 +1418,7 @@ Check:
 - model parameter counts;
 - runtime units.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 

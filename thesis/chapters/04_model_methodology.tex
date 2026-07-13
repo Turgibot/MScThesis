@@ -13,13 +13,13 @@ Chronological splits are used instead of random splits because ETA systems are t
 
 \begin{table}[t]
     \centering
-    \caption{Dataset topology, scale, and trip statistics (all splits combined). Porto-G figures reflect the duration-matched population used throughout this thesis, as described in Sect.~\ref{sec:porto-conversion}. Road edges also give the Route Encoder's vocabulary size.}\label{tab:dataset-stats}
+    \caption{Dataset topology, scale, and trip statistics. Topology and snapshot rows describe the stored graph data. Trip-population statistics reflect the reported evaluation populations: SUMO p95-retained trips, duration-matched Porto-G, and filtered Porto-T. Road edges also give the Route Encoder's vocabulary size.}\label{tab:dataset-stats}
     {\footnotesize\setlength{\tabcolsep}{4pt}%
     \begin{tabular}{@{}lccc@{}}
         \toprule
          & \textbf{SUMO} & \textbf{Porto-G} & \textbf{Porto-T} \\
         \midrule
-        Junctions                       & 362     & 75{,}264 & -- \\
+        Junction nodes                  & 1{,}031 & 75{,}264 & -- \\
         Road edges                      & 1{,}294 & 79{,}160 & -- \\
         Network length (km)             & 676     & 4{,}945  & -- \\
         Sampling period (s)             & 30      & 30       & 15 \\
