@@ -666,7 +666,7 @@ Add a short algorithmic description of sample extraction.
 - Chapter 5 table sample counts.
 - Appendix C.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 

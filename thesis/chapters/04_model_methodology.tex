@@ -130,7 +130,7 @@ The ablation ladder also distinguishes feature availability from architectural c
 \end{table}
 
 \section{External Baselines}\label{sec:baselines}
-To address the concern that comparisons rely mainly on internal ablations and a single average-time baseline, we retrain and evaluate a ladder of external reference methods on Porto-T (trip-level trajectory input) or Porto-G (graph snapshot input), aligning chronological splits, duration range, label definition, and metrics as defined in Sect.~\ref{sec:eval-protocol} and Sect.~\ref{sec:porto-dataset}:
+To address the concern that comparisons rely mainly on internal ablations and a single average-time baseline, we retrain and evaluate a ladder of external reference methods on Porto-T (trip-level trajectory input) or Porto-G (graph-derived input), aligning chronological splits, duration range, label definition, and metrics as defined in Sect.~\ref{sec:eval-protocol} and Sect.~\ref{sec:porto-dataset}:
 \begin{itemize}
     \item \textbf{AVG}: historical OD-and-hour average travel time, falling back to coarser OD and global averages when a bucket is unseen (MetaTTE-style). Evaluated on Porto-T and SUMO.
     \item \textbf{Linear Regression (LR)}: ridge-regularized linear model over the same trip-geometry features as GBM. Included as a linear ceiling for the tabular feature set and evaluated on Porto-T and SUMO.
@@ -141,13 +141,13 @@ To address the concern that comparisons rely mainly on internal ablations and a 
     \item \textbf{STNN} (Spatio-Temporal Neural Network): a recurrent sequence encoder operating on trip GPS coordinate sequences with spatial and temporal features. Evaluated on Porto-T.
     \item \textbf{DeepTTE}~\cite{deepTTE2018}: our reimplementation of the deep spatial-temporal network for ETA from raw GPS traces, trained on Porto-T with the same calendar split as the graph model.
     \item \textbf{MetaTTE}~\cite{wang2022metatte}: our reimplementation, trained under the same protocol as DeepTTE on Porto-T.
-    \item \textbf{DCRNN}~\cite{dcrnn2018}: diffusion convolutional recurrent neural network adapted to the road-edge line graph, predicting per-vehicle ETA from the same $H{=}30$ snapshot window and evaluated on the same graph-native protocol.
+    \item \textbf{DCRNN}~\cite{dcrnn2018}: diffusion convolutional recurrent neural network adapted to the road-edge line graph, predicting per-vehicle ETA from a temporal road-edge graph window and evaluated on the same graph-native protocol.
 \end{itemize}
-DeepTTE, MetaTTE, TEMP, WDR, and STNN use trip-level Porto-T inputs. AVG, LR, and GBM use trip/geometry tables derived from Porto-T or SUMO. Route-sum, DCRNN, and DSTRA-GNN use graph snapshots on Porto-G or SUMO. SUMO is used for both controlled DSTRA-GNN ablations and a compact p95 external-baseline comparison.
+DeepTTE, MetaTTE, TEMP, WDR, and STNN use trip-level Porto-T inputs. AVG, LR, and GBM use trip/geometry tables derived from Porto-T or SUMO. Route-sum uses graph snapshots, while DCRNN and DSTRA-GNN use temporal graph windows on Porto-G or SUMO. SUMO is used for both controlled DSTRA-GNN ablations and a compact p95 external-baseline comparison.
 
 All baseline implementations used for the reported tables are included in the companion model repository under \texttt{models/run\_*.py} and \texttt{models/baselines/*.py}, at commit \texttt{a45a089}. The cited papers define the baseline families, but the executable results in this thesis come from these local reimplementations or adaptations. Appendix~\ref{app:reproducibility} summarizes the input representation, training settings, checkpoint rule, and filtering protocol used for each baseline.
 
-These baselines are intentionally heterogeneous because the thesis compares representations as well as models. Some baselines receive trajectory sequences, some receive trip-level tables, and some receive graph snapshots. The comparison is therefore not a claim that every model is trained on identical inputs. It is a structured comparison of what can be achieved under the main public representations available for ETA research.
+These baselines are intentionally heterogeneous because the thesis compares representations as well as models. Some baselines receive trajectory sequences, some receive trip-level tables, and some receive graph snapshots or temporal graph windows. The comparison is therefore not a claim that every model is trained on identical inputs. It is a structured comparison of what can be achieved under the main public representations available for ETA research.
 
 The baseline ladder is also ordered from simple to structured. AVG and LR test how much can be learned from coarse historical or linear relationships. GBM tests a strong tabular nonlinear model. TEMP and Route-sum test historical travel-time aggregation along observed or reconstructed paths. DeepTTE, MetaTTE, WDR, and STNN test trajectory-native neural modeling. DCRNN tests a graph-temporal architecture that is not route-aware in the same vehicle-centered sense as DSTRA-GNN.
 
