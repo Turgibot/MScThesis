@@ -12,7 +12,7 @@ Conceptually, this means ETA is not only a question of where the vehicle is now.
 
 \section{Dynamic Edges}
 
-Dynamic edges help less than route features, but they are not redundant. Their effect is stronger in SUMO than in Porto-G, which is consistent with the difference in observed vehicle density. SUMO contains a much denser simulated traffic mix, while Porto-G observes one taxi fleet and therefore misses many real vehicle interactions.
+Dynamic edges help less than route features, but they are not redundant. Their effect is stronger in SUMO than in Porto-G, which is consistent with the difference in observed vehicle density. SUMO contains a much denser simulated traffic mix, while Porto-G observes one taxi fleet and therefore misses many real vehicle interactions. This should be read as an interpretation rather than a density-controlled causal result; testing that mechanism directly would require controlled subsampling or additional real-world datasets at different fleet densities.
 
 This makes dynamic graph modeling partly an observability problem. If only a small fraction of vehicles are observed, many interaction edges are absent. If a dense connected-fleet or infrastructure sensor system is available, the same representation can carry richer local traffic context. The architecture is flexible, but the useful signal depends on the sensing regime.
 

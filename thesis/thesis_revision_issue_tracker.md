@@ -992,7 +992,7 @@ Suggest density-stratified analysis as future work.
 ### Also check
 - Chapter 6.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 

@@ -12,7 +12,7 @@ The empirical results support the value of the three main modeling ingredients w
 
 First, ETA benefits from making route context explicit. Across both SUMO and Porto-G, the model improves when it receives the remaining route rather than relying only on current position, destination-related features, or local graph state.
 
-Second, dynamic vehicle interactions and temporal road-state history add useful but data-dependent signal. Dynamic edges help most when the observed traffic is dense enough to expose meaningful local interactions, while temporal context is most effective when combined with route-aware and dynamic graph information.
+Second, dynamic vehicle interactions and temporal road-state history add useful but data-dependent signal. Dynamic edges appear most useful when the observed traffic is dense enough to expose meaningful local interactions, while temporal context is most effective when combined with route-aware and dynamic graph information.
 
 Third, graph-native ETA should be seen as complementary to trajectory-native ETA rather than as a universal replacement. Trajectory-native models remain strong for public GPS traces, but a route-aware graph representation can reach the same accuracy band while making topology, route intent, dynamic traffic state, and temporal context directly analyzable.
 
