@@ -197,7 +197,7 @@ The temporal window is used because traffic state has momentum. A single snapsho
 \subsection{DSTRA-GNN Architecture}
 Our DSTRA-GNN model integrates spatial, temporal, and route information. See the complete architecture in Fig.~\ref{fig:temporal-moe-eta}. The model receives a graph window $\mathcal{G}_{t-H+1:t}$ and predicts one ETA value for every vehicle node in the final snapshot $G_t$. The full model is composed of five main blocks: graph encoding, temporal aggregation, vehicle selection, route encoding, and a fusion plus Mixture-of-Experts prediction head.
 
-Let $N_t=|V_t|$ be the number of nodes in the final snapshot, $M_t=|E_t|$ the number of edges, $R=|E^{\mathrm{road}}|$ the number of static road edges, and $B_t=|\mathcal{V}_t|$ the number of active vehicle nodes at prediction time. The input feature dimensions depend on node type and dataset, as listed in Table~\ref{tab:node-edge-features}. Junction features have dimension 10 in SUMO and 6 in Porto-G. Vehicle features have dimension 22 in SUMO and 18 in Porto-G. Road-edge features have dimension 7 in both datasets. The hidden representation size used by the graph encoder and temporal branch is 128.
+Let $N_t=|V_t|$ be the number of nodes in the final snapshot, $M_t=|E_t|$ the number of edges, $R=|E^{\mathrm{road}}|$ the number of static road edges, and $B_t=|V_t^v|$ the number of active vehicle nodes at prediction time. The input feature dimensions depend on node type and dataset, as listed in Table~\ref{tab:node-edge-features}. Junction features have dimension 10 in SUMO and 6 in Porto-G. Vehicle features have dimension 22 in SUMO and 18 in Porto-G. Road-edge features have dimension 7 in both datasets. The hidden representation size used by the graph encoder and temporal branch is 128.
 
 \begin{table}[t]
     \centering
@@ -251,7 +251,7 @@ The temporal module is deliberately applied to persistent road edges rather than
 
 The graph encoder outputs embeddings for all nodes, but ETA labels are defined only for active vehicle nodes in the final snapshot. The vehicle selection step extracts these rows:
 \begin{equation}
-    \mathbf{Z}^{v}_t = \mathbf{H}_t[\mathcal{V}_t] \in \mathbb{R}^{B_t \times 128}.
+    \mathbf{Z}^{v}_t = \mathbf{H}_t[V_t^v] \in \mathbb{R}^{B_t \times 128}.
 \end{equation}
 This step has no trainable parameters. Its purpose is to align the model output with the supervised target: one ETA value per active vehicle.
 
@@ -392,13 +392,13 @@ The log transform is used because ETA distributions are positive and right-skewe
 Per-snapshot spatial encoding is $\mathcal{O}(|E_t|)$. Temporal aggregation is $\mathcal{O}(|E_\text{road}|\cdot(H{-}1))$ over static road edges only (GRU processes each edge sequence sequentially). Inference processes a window and emits per-vehicle ETAs at $t^*$ with negligible overhead beyond a single forward pass of the encoder plus GRU temporal aggregator: on a single RTX 5080, the full Porto-G test split runs at $\sim$58 windows/s ($\approx$17\,ms/window, batch size 1, including data loading), well within the real-time budget for the 30\,s snapshot cadence used throughout this work.
 
 \section{Problem Statement}
-Given a temporal window of dynamic graphs $\mathcal{G}_{t-H+1:t}=\{G_{\tau}\}_{\tau=t-H+1}^{t}$, where each snapshot $G_{\tau}$ contains static junction nodes $V^{j}$, dynamic vehicle nodes $V^{v}_{\tau}$, static road edges, and time-varying interaction edges, the goal is to predict per-vehicle ETAs at the final snapshot $t^*{=}t$. Let $\mathcal{V}_t = V^{v}_{t}$ denote vehicles present at time $t$. We learn a function $f_{\theta}$ that maps
+Given a temporal window of dynamic graphs $\mathcal{G}_{t-H+1:t}=\{G_{\tau}\}_{\tau=t-H+1}^{t}$, where each snapshot $G_{\tau}$ contains static junction nodes $V^{j}$, dynamic vehicle nodes $V_{\tau}^{v}$, static road edges, and time-varying interaction edges, the goal is to predict per-vehicle ETAs at the final snapshot $t^*{=}t$. We learn a function $f_{\theta}$ that maps
 \begin{equation}
-f_{\theta}\big(\mathcal{G}_{t-H+1:t},\,\texttt{route\_left}_t\big) \,\to\, \hat{\mathbf{y}}_t \in \mathbb{R}^{|\mathcal{V}_t|},
+f_{\theta}\big(\mathcal{G}_{t-H+1:t},\,\texttt{route\_left}_t\big) \,\to\, \hat{\mathbf{y}}_t \in \mathbb{R}^{|V_t^v|},
 \end{equation}
-where $\texttt{route\_left}_t$ is each vehicle's remaining route as of the final snapshot $t$ only, and $\hat{\mathbf{y}}_t[i]$ is the ETA for vehicle $i\in\mathcal{V}_t$. Training minimizes mean absolute error (MAE) over vehicles present at $t$:
+where $\texttt{route\_left}_t$ is each vehicle's remaining route as of the final snapshot $t$ only, and $\hat{\mathbf{y}}_t[i]$ is the ETA for vehicle $i\in V_t^v$. Training minimizes mean absolute error (MAE) over vehicles present at $t$:
 \begin{equation}
-\mathcal{L}_{\text{MAE}} = \frac{1}{|\mathcal{V}_t|}\sum_{i\in\mathcal{V}_t} \big| \hat{y}_t[i] - y_t[i] \big|.
+\mathcal{L}_{\text{MAE}} = \frac{1}{|V_t^v|}\sum_{i\in V_t^v} \big| \hat{y}_t[i] - y_t[i] \big|.
 \end{equation}
 
 This formulation is vehicle-centered. A single graph window may contain many active vehicles sharing the same graph context, while each prediction is individualized through that vehicle's embedding and remaining route.

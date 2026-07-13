@@ -539,7 +539,7 @@ Use distinct notation, for example:
 
 Keep this consistent throughout.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
