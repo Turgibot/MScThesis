@@ -852,7 +852,7 @@ State explicitly that the grid is not fully factorial.
 - Chapter 5 ablation interpretation.
 - Chapter 7 contribution summary.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 

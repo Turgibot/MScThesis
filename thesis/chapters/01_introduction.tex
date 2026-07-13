@@ -95,7 +95,7 @@ The main contributions of the thesis are:
     \item \textbf{Open graph ETA datasets.} A controlled SUMO graph dataset designed to provide an open benchmark for route-aware dynamic graph ETA prediction, together with Porto-G, a graph conversion of the public Porto taxi trajectory dataset into the same route-aware dynamic graph representation.
     \item \textbf{Trajectory-to-graph conversion.} A conversion approach that reconstructs route structure from GPS traces using network preparation, repair, route matching, projection, snapshot aggregation, and label alignment.
     \item \textbf{DSTRA-GNN model.} A graph-native ETA model designed to exploit the proposed representation by combining graph encoding, route encoding, temporal aggregation, and a Mixture-of-Experts prediction head.
-    \item \textbf{Component-level experimental evaluation.} An evaluation that isolates graph, route, and temporal contributions through ablations on SUMO and Porto-G, and compares the full graph-native model with classical, graph-native, and trajectory-native baselines.
+    \item \textbf{Component-level experimental evaluation.} An evaluation that estimates the contribution of graph, route, and temporal component combinations through ablations on SUMO and Porto-G, and compares the full graph-native model with classical, graph-native, and trajectory-native baselines.
 \end{enumerate}
 
 The dataset-generation and conversion software is supporting infrastructure. The thesis explains the algorithms as needed for reproducibility, while the focus remains the representation, model, and evidence.
