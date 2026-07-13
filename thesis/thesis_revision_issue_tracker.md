@@ -583,7 +583,7 @@ Also distinguish:
 - Runtime results in Chapter 5.
 - Deployment discussion in Chapter 6.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
