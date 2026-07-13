@@ -54,7 +54,7 @@ The Porto protocol follows the duration and distance filtering described in Chap
 \begin{equation}
     y \in [315,945] \text{ seconds}.
 \end{equation}
-Porto-G is additionally duration-matched to Porto-T after conversion to reduce skew introduced by route-matching failures.
+Porto-G is additionally duration-matched to Porto-T after conversion to reduce skew introduced by route-matching failures. The matching is a split-wise stratified downsampling procedure with seed 42, using same-split Porto-T total trip durations as the reference and retaining the fixed matched corpus for all graph experiments.
 
 SUMO is reported in two views:
 \begin{itemize}
