@@ -720,7 +720,7 @@ Avoid implying that the p95 rule itself is an online deployable filter.
 - Chapter 6 interpretation.
 - Appendix C.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
