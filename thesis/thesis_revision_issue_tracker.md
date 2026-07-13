@@ -452,7 +452,7 @@ Do not claim that the experiment uniquely proves that all gain comes only from t
 - Chapter 6 limitations.
 - Chapter 7 conclusion.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
