@@ -771,7 +771,7 @@ For each baseline, document:
 - Appendix C.
 - Bibliography/citations.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
