@@ -113,6 +113,8 @@ This duration trend is expected because longer trips accumulate more opportuniti
 
 Table~\ref{tab:baselines_porto} compares DSTRA-GNN against a ladder of external baselines on Porto using the protocol defined in Sect.~\ref{sec:eval-protocol}. Trajectory baselines (AVG, LR, GBM, TEMP, DeepTTE, MetaTTE, WDR, STNN) use Porto-T, whose test split is itself restricted to the $[315,945]$\,s protocol range. Graph-native baselines (Route-sum, DCRNN, DSTRA-GNN) use Porto-G, the duration-matched graph-converted subset of the same Porto source. Because the input modality and exact trip populations differ, this is a cross-representation comparison rather than a paired trip-identical test. We therefore report all models on the same metrics and label the input format explicitly in the caption.
 
+The $n$ column is therefore a realized evaluation count: the larger Porto-T counts reflect the trajectory-native filtered test population, while the smaller Porto-G counts reflect successful graph conversion, duration matching, and each graph method's window-validity requirements.
+
 This table should be read as a cross-representation comparison. Porto-T and Porto-G originate from the same public trajectory corpus, but Porto-G contains only successfully converted and duration-matched trips.
 
 \begin{table}[t]

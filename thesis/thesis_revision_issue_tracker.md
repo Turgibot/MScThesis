@@ -474,7 +474,7 @@ Add a limitation/future-work point:
 ### Also check
 - Chapter 6 future work.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
