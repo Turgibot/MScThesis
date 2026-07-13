@@ -874,7 +874,7 @@ If not feasible:
 ### Also check
 - Chapter 5 tables and discussion.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
@@ -895,7 +895,7 @@ Use one convention consistently.
 ### Also check
 - Chapter 5 tables.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 

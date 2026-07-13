@@ -88,8 +88,7 @@ The DSTRA-GNN training configuration is shared across SUMO and Porto-G unless ot
         Graph window stride & 1 snapshot \\
         Graph window overlap & 29 snapshots \\
         Snapshot period & 30 seconds \\
-        Main seeds & 42, 43, 44 for A3--A6 \\
-        Reference seeds & seed 42 for A1--A2 \\
+        Ablation seeds & 42, 43, 44 for A1--A6 \\
         Router temperature & 1.2 \\
         Router logit noise & 0.15 during training \\
         Load-balancing weight & $\lambda_{\mathrm{lb}}=0.05$ \\
@@ -146,7 +145,7 @@ The ablation variants are:
     \item \texttt{temporal\_route\_aware}: full model with dynamic edges, route encoder, and temporal aggregation.
 \end{itemize}
 
-These variants are evaluated independently on SUMO and Porto-G. A3--A6 report mean and standard deviation across seeds 42, 43, and 44 for MAE and RMSE. A1--A2 are reported for seed 42 only.
+These variants are evaluated independently on SUMO and Porto-G. All A1--A6 ablation rows report mean and standard deviation across seeds 42, 43, and 44 for MAE, RMSE, and MAPE.
 
 \section{Baseline Notes}
 
