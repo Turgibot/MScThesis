@@ -381,7 +381,7 @@ Avoid wording implying that the current route encoder directly models sequential
 - Chapter 6 limitations/future work.
 - Chapter 7 conclusion if it refers to ordered-route modeling.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
