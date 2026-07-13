@@ -82,7 +82,7 @@ Do **not** describe Porto-G as an “oracle-route” or leakage problem. The rou
 - Chapter 6 discussion.
 - Chapter 7 conclusion.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
@@ -111,7 +111,7 @@ Avoid:
 - Chapter 6 discussion.
 - Chapter 7 conclusion.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
@@ -136,7 +136,7 @@ Tie the claim to the literature actually reviewed.
 - Chapter 2 related-work synthesis.
 - Chapter 7 conclusion.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
@@ -160,7 +160,7 @@ Frame DSTRA-GNN as the model developed to exploit and evaluate the proposed repr
 - Chapter 3 architecture introduction.
 - Chapter 7 contribution summary.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
@@ -177,7 +177,7 @@ Choose one:
 - obtain permission if required;
 - redraw the figure and label it “adapted from …”.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
@@ -204,7 +204,7 @@ Add appropriate citations for:
 - Chapter 4 baselines/training protocol.
 - Bibliography.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
@@ -228,7 +228,7 @@ Then explain why the chosen method is suitable for the thesis’s conversion obj
 - §3.3 trajectory-to-route conversion.
 - Appendix A.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
@@ -249,7 +249,7 @@ Perform a targeted literature check for academic work on:
 
 Then either add relevant work or state precisely how the thesis differs.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
@@ -278,7 +278,7 @@ This is a **clarity correction**, not a leakage/oracle-route issue.
 - Chapter 6.
 - Chapter 7.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
