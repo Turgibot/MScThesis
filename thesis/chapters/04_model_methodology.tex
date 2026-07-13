@@ -24,7 +24,8 @@ Chronological splits are used instead of random splits because ETA systems are t
         Network length (km)             & 676     & 4{,}945  & -- \\
         Sampling period (s)             & 30      & 30       & 15 \\
         Snapshots (train/val/test)      & 40{,}312 / 20{,}160 / 20{,}221 & 682{,}968 / 89{,}936 / 172{,}560 & -- \\
-        Window overlap (snapshots)      & 10      & 10       & -- \\
+        Graph window stride (snapshots) & 1       & 1        & -- \\
+        Graph window overlap (snapshots)& 29      & 29       & -- \\
         Trips (total)                   & 798{,}919 & 420{,}958 & 819{,}517 \\
         Avg.\ active vehicles/snapshot  & 287.8   & 8.1 & -- \\
         Trip duration mean / median (s) & 856 / 851       & 580 / 570       & 584 / 570 \\
@@ -83,7 +84,7 @@ The figures also show why SUMO and Porto-G should not be treated as interchangea
 \textbf{Limitations.} Porto-G captures one taxi fleet in one city and therefore one traffic mix (no buses/trucks, no zone semantics). Sect.~\ref{sec6} discusses what this scope does and does not support.
 
 \section{Evaluation Protocol}\label{sec:eval-protocol}
-For SUMO and Porto-G, graph windows are built with $H{=}30$ snapshots (15 minutes) and stride 10. The first $H{-}1$ snapshots of each split are discarded so that no window crosses a split boundary. Porto-T is trip-level and is evaluated directly at the trajectory level.
+For SUMO and Porto-G, graph windows are built with $H{=}30$ snapshots, corresponding to approximately 15 minutes at 30-second sampling. The window stride is one snapshot, so adjacent graph windows overlap by 29 snapshots. The first $H{-}1$ snapshots of each split are discarded so that no window crosses a split boundary. Porto-T is trip-level and is evaluated directly at the trajectory level.
 
 The boundary rule is important. A window is not allowed to begin in the training period and end in validation or testing, because that would leak earlier split information into a later split. Discarding the first $H{-}1$ snapshots of each split keeps every evaluated window self-contained within its own calendar partition.
 

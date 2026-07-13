@@ -641,7 +641,7 @@ Also consider saying “approximately 15 minutes” for 30 snapshots sampled eve
 - Chapter 3 dataset construction.
 - Appendix C.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 

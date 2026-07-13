@@ -80,19 +80,20 @@ The DSTRA-GNN training configuration is shared across SUMO and Porto-G unless ot
         Optimizer & AdamW \\
         Learning rate & $10^{-3}$ \\
         Weight decay & $10^{-2}$ \\
-        Schedule & linear warmup then cosine annealing \\
-        $T_{\mathrm{max}}$ & 200 \\
-        Batch size & 2 graph windows \\
-        Epochs & 200 \\
+        Schedule & two-epoch linear warmup then cosine decay \\
+        Batch size & 6 graph windows \\
+        Max epochs & 500 \\
+        Early-stopping patience & 50 epochs \\
         Graph window length & $H=30$ snapshots \\
-        Graph window stride & 10 snapshots \\
+        Graph window stride & 1 snapshot \\
+        Graph window overlap & 29 snapshots \\
         Snapshot period & 30 seconds \\
         Main seeds & 42, 43, 44 for A3--A6 \\
         Reference seeds & seed 42 for A1--A2 \\
         Router temperature & 1.2 \\
         Router logit noise & 0.15 during training \\
         Load-balancing weight & $\lambda_{\mathrm{lb}}=0.05$ \\
-        Optional KL weight & $\lambda_{\mathrm{kl}}=0.002$ \\
+        KL-to-uniform weight & $\lambda_{\mathrm{kl}}=0.002$ \\
         \bottomrule
     \end{tabular}}%
 \end{table}
@@ -172,7 +173,7 @@ To reproduce the main experimental path:
     \item Obtain the source Porto taxi trajectories for Porto-T construction~\cite{moreira2013porto}.
     \item Use the dataset-generation and conversion tooling for graph construction if regenerating the datasets~\cite{sumo_data_generator}.
     \item Apply the chronological splits listed in Table~\ref{tab:app-repro-splits}.
-    \item Construct graph windows with $H=30$ and stride 10, discarding split-boundary windows.
+    \item Construct graph windows with $H=30$ and stride 1, discarding split-boundary windows.
     \item Train DSTRA-GNN variants with the hyperparameters in Table~\ref{tab:app-repro-hparams}.
     \item Select checkpoints using validation MAE only.
     \item Report final MAE, RMSE, and MAPE on the held-out test split.
