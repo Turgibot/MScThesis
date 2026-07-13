@@ -27,12 +27,12 @@ where:
     \item $W_t^{(\rho)} \in \mathbb{R}_{\ge 0}^{|V_t|\times |V_t|}$ is the optional weighted adjacency for relation $\rho$ (e.g., distance-based interaction weights).
 \end{itemize}
 
-The representation separates persistent infrastructure from transient traffic state. Junction nodes and road edges describe the stable transportation network. Vehicle nodes appear only while the corresponding vehicle is active. Traversal and interaction edges are recomputed at every snapshot, allowing the graph to reflect changing local traffic conditions. This is the main reason a graph representation is useful here: it lets the model combine road topology with a changing set of vehicles and interactions.
+The representation separates persistent infrastructure from transient traffic state. Junction nodes and road edges describe the stable transportation network. Vehicle nodes appear only while the corresponding vehicle is active. Traversal and interaction edges are recomputed at every snapshot, allowing the graph to reflect changing local traffic conditions. This is the main reason a graph representation is useful here: it lets the model combine road topology with a changing set of vehicles and interactions. Fig.~\ref{fig:dyn-graph} illustrates the directed road, traversal, and interaction relations in one snapshot.
 
 \begin{figure}[t]
     \centering
     \resizebox{0.95\linewidth}{!}{\input{figures/fig_dynamic_graph.tikz}}
-    \caption{Dynamic, multi-relational traffic graph at snapshot $t$. Junction nodes $V^j$ (black squares) connect via static road edges (solid). Vehicle nodes $V_t^v$ (green circles) on each segment form a position-ordered chain linked by interaction edges (red dotted). Only the chain's head and tail vehicle attach to a junction, via a traversal edge (orange dashed).}\label{fig:dyn-graph}
+    \caption{Dynamic, multi-relational traffic graph at snapshot $t$. Junction nodes $V^j$ (black squares) connect via static directed road edges (solid). Vehicle nodes $V_t^v$ (green circles) on an occupied segment form a position-ordered chain: the source junction connects to the first vehicle, consecutive vehicles connect by interaction edges (red dotted), and the last vehicle connects to the destination junction. Traversal edges are orange dashed.}\label{fig:dyn-graph}
 \end{figure}
 
 % Compact components figure: encoder, route encoder, router/MoE
@@ -41,7 +41,7 @@ The representation separates persistent infrastructure from transient traffic st
     \subfloat[Graph encoder (last snapshot)]{\resizebox{0.85\columnwidth}{!}{\input{figures/fig_encoder.tikz}}}\\[2mm]
     \subfloat[Route encoder (vehicle intent)]{\resizebox{0.85\columnwidth}{!}{\input{figures/fig_route_encoder.tikz}}}\\[2mm]
     \subfloat[Router and Mixture-of-Experts]{\resizebox{0.85\columnwidth}{!}{\input{figures/fig_router_moe.tikz}}}
-    \caption{Key components: (a) two-layer GATv2 with edge features. (b) route intent via edge-ID embeddings and mean pooling. (c) sparse Top-$k=2$ routing over six experts with load balancing.}\label{fig:components}
+    \caption{Key components: (a) two-layer GATv2 with edge features. (b) route intent via edge-ID embeddings over the dataset-specific road-edge vocabulary and mean pooling. (c) sparse Top-$k=2$ routing over six experts with load balancing.}\label{fig:components}
 \end{figure}
 
 We define three relation types:
@@ -197,7 +197,7 @@ The temporal window is used because traffic state has momentum. A single snapsho
 \subsection{DSTRA-GNN Architecture}
 Our DSTRA-GNN model integrates spatial, temporal, and route information. See the complete architecture in Fig.~\ref{fig:temporal-moe-eta}. The model receives a graph window $\mathcal{G}_{t-H+1:t}$ and predicts one ETA value for every vehicle node in the final snapshot $G_t$. The full model is composed of five main blocks: graph encoding, temporal aggregation, vehicle selection, route encoding, and a fusion plus Mixture-of-Experts prediction head.
 
-Let $N_t=|V_t|$ be the number of nodes in the final snapshot, $M_t=|E_t|$ the number of edges, $R=|E^{\mathrm{road}}|$ the number of static road edges, and $B_t=|V_t^v|$ the number of active vehicle nodes at prediction time. The input feature dimensions depend on node type and dataset, as listed in Table~\ref{tab:node-edge-features}. Junction features have dimension 10 in SUMO and 6 in Porto-G. Vehicle features have dimension 22 in SUMO and 18 in Porto-G. Road-edge features have dimension 7 in both datasets. The hidden representation size used by the graph encoder and temporal branch is 128.
+Let $N_t=|V_t|$ be the number of nodes in the final snapshot, $M_t=|E_t|$ the number of edges, $R=|E^{\mathrm{road}}|$ the number of static road edges, and $B_t=|V_t^v|$ the number of active vehicle nodes at prediction time. The input feature dimensions depend on node type and dataset, as listed in Table~\ref{tab:node-edge-features}. Junction features have dimension 10 in SUMO and 6 in Porto-G. Vehicle features have dimension 22 in SUMO and 18 in Porto-G. Road-edge features have dimension 7 in both datasets. The hidden representation size used by the graph encoder and temporal branch is 128. Table~\ref{tab:model-component-dims} summarizes the main component inputs and outputs.
 
 \begin{table}[t]
     \centering
@@ -245,7 +245,7 @@ A GRU~\cite{cho2014gru} processes each road-edge sequence. The final hidden stat
 \end{equation}
 This context is broadcast to all vehicle predictions in the final snapshot.
 
-The temporal module is deliberately applied to persistent road edges rather than to vehicle nodes. Vehicle nodes appear and disappear as trips start and end, which makes long vehicle-level sequences irregular. Road edges persist throughout the window, so their feature histories provide a stable temporal signal. This choice keeps the temporal branch simple while still allowing it to summarize congestion buildup and dissipation across the network. The broadcast context is global rather than route-conditioned. It captures the recent state of the network as a whole, while the route encoder later tells the model which parts of the network are relevant for each vehicle.
+The temporal module is deliberately applied to persistent road edges rather than to vehicle nodes. Vehicle nodes appear and disappear as trips start and end, which makes long vehicle-level sequences irregular. Road edges persist throughout the window, so their feature histories provide a stable temporal signal. This choice keeps the temporal branch simple while still allowing it to summarize congestion buildup and dissipation across the network. The broadcast context is global rather than route-conditioned. It captures the recent state of the network as a whole, while the route encoder later tells the model which parts of the network are relevant for each vehicle. Fig.~\ref{fig:gru-detail} shows the GRU temporal branch in detail.
 
 \subsubsection{Vehicle Selection}
 
@@ -331,7 +331,7 @@ We route to $k=2$ of 6 experts as a single shared default across datasets. As sh
 \begin{figure*}[t]
     \centering
     \resizebox{0.88\textwidth}{!}{\input{figures/fig_temporal_moe_eta.tikz}}
-    \caption{DSTRA-GNN architecture. A window of $H{=}30$ dynamic graph snapshots (shown as an overlapped deck) is processed by a \emph{shared} Graph Encoder, with prediction made at the last snapshot $t^*$. In the Full variant, a Route Encoder summarizes each vehicle's remaining path before Fusion and a Top-$k$ MoE head produces per-vehicle ETA.}\label{fig:temporal-moe-eta}
+    \caption{DSTRA-GNN architecture. The final graph snapshot $G_t$ is processed by the shared Graph Encoder, while the preceding $H{-}1$ road-edge histories are processed by the temporal module. Prediction is made for vehicles in the final snapshot $t^*{=}t$. In the full variant, a Route Encoder summarizes each vehicle's remaining path before Fusion and a Top-$k$ MoE head produces per-vehicle ETA.}\label{fig:temporal-moe-eta}
 \end{figure*}
 
 \begin{figure}[t]

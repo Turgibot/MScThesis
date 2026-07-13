@@ -1458,7 +1458,7 @@ Check:
 - Figure 3.2 does not present a SUMO-specific vocabulary size as universal;
 - Table 4.1 has correct stride/overlap values.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 

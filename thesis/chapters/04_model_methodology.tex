@@ -13,7 +13,7 @@ Chronological splits are used instead of random splits because ETA systems are t
 
 \begin{table}[t]
     \centering
-    \caption{Dataset topology, scale, and trip statistics. Topology and snapshot rows describe the stored graph data. Trip-population statistics reflect the reported evaluation populations: SUMO p95-retained trips, duration-matched Porto-G, and filtered Porto-T. Road edges also give the Route Encoder's vocabulary size.}\label{tab:dataset-stats}
+    \caption{Dataset topology, scale, and trip statistics. Topology and snapshot rows describe the stored graph data. Trip-population statistics reflect the reported evaluation populations: SUMO p95-retained trips, duration-matched Porto-G, and filtered Porto-T. Road edges also give the Route Encoder's vocabulary size. Graph-window stride and overlap apply to the DSTRA-GNN setting with $H{=}30$, so adjacent windows advance by one snapshot and share 29 snapshots.}\label{tab:dataset-stats}
     {\footnotesize\setlength{\tabcolsep}{4pt}%
     \begin{tabular}{@{}lccc@{}}
         \toprule
@@ -57,7 +57,7 @@ Chronological splits are used instead of random splits because ETA systems are t
 
 \FloatBarrier
 
-\noindent Figs.~\ref{fig:sumo-trip-dist}--\ref{fig:porto-trip-dist} show trip-duration and trip-distance distributions by chronological split. The train, validation, and test curves overlap closely in all three datasets, supporting the split choice without visible distributional drift. In Fig.~\ref{fig:sumo-trip-dist}, the duration axis is capped at 6{,}000\,s for readability, and the dashed vertical line marks the p95 cutoff at 2{,}587\,s used to define the retained SUMO p95 evaluation population. We report SUMO results in both the shared protocol range and the broader p95-filtered population defined in Sect.~\ref{sec:porto-conversion}. Even after p95 filtering, SUMO remains broader than the Porto datasets and has a bimodal distance profile, consistent with distinct intra-zone and inter-zone trip populations. Fig.~\ref{fig:porto-g-vs-t} separately compares the Porto-T and Porto-G populations and their different distance definitions.
+\noindent Figs.~\ref{fig:sumo-trip-dist}, \ref{fig:porto-t-trip-dist}, and~\ref{fig:porto-trip-dist} show trip-duration and trip-distance distributions by chronological split. The train, validation, and test curves overlap closely in all three datasets, supporting the split choice without visible distributional drift. In Fig.~\ref{fig:sumo-trip-dist}, the duration axis is capped at 6{,}000\,s for readability, and the dashed vertical line marks the p95 cutoff at 2{,}587\,s used to define the retained SUMO p95 evaluation population. We report SUMO results in both the shared protocol range and the broader p95-filtered population defined in Sect.~\ref{sec:porto-conversion}. Even after p95 filtering, SUMO remains broader than the Porto datasets and has a bimodal distance profile, consistent with distinct intra-zone and inter-zone trip populations. Fig.~\ref{fig:porto-g-vs-t} separately compares the Porto-T and Porto-G populations and their different distance definitions.
 
 \begin{figure}[t]
     \centering
@@ -77,7 +77,7 @@ Chronological splits are used instead of random splits because ETA systems are t
     \caption{Porto-G mean vehicle speed and traffic volume by hour of day (train split). The same diurnal pattern recurs at a much smaller scale (single-digit to low-teens active vehicles), with a sharper morning ramp-up and no distinct midday dip.}\label{fig:porto-hourly}
 \end{figure}
 
-The hourly profiles in Figs.~\ref{fig:sumo-hourly}--\ref{fig:porto-hourly} show the expected diurnal pattern: traffic volume rises during commuting hours while speed tends to fall. SUMO's profile reflects its scripted peak periods, while Porto-T and Porto-G show taxi-demand patterns at trip and graph-snapshot levels respectively.
+The hourly profiles in Figs.~\ref{fig:sumo-hourly}, \ref{fig:porto-t-hourly}, and~\ref{fig:porto-hourly} show the expected diurnal pattern: traffic volume rises during commuting hours while speed tends to fall. SUMO's profile reflects its scripted peak periods, while Porto-T and Porto-G show taxi-demand patterns at trip and graph-snapshot levels respectively.
 
 The figures also show why SUMO and Porto-G should not be treated as interchangeable. SUMO is dense and controlled, while Porto-G is sparse and derived from one taxi fleet. Agreement across these two domains is therefore meaningful because the two data-generating processes differ. Disagreement is also informative, especially for components such as dynamic vehicle interaction edges that depend strongly on traffic density.
 

@@ -47,7 +47,7 @@ Junction nodes exist in every snapshot. Vehicle nodes appear only while a vehicl
 
 \section{Junction Features}
 
-Junction features describe static properties of the road network. They are not derived from future traffic conditions.
+Junction features describe static properties of the road network. They are not derived from future traffic conditions. Table~\ref{tab:app-junction-features} lists the junction feature groups.
 
 \begin{table}[t]
     \centering
@@ -70,7 +70,7 @@ The resulting junction feature vector has dimension 10 in SUMO and 6 in Porto-G.
 
 \section{Vehicle Features}
 
-Vehicle features describe the state of an active vehicle and its current trip context at the snapshot time.
+Vehicle features describe the state of an active vehicle and its current trip context at the snapshot time. Table~\ref{tab:app-vehicle-features} lists the vehicle feature groups.
 
 \begin{table}[t]
     \centering
@@ -102,7 +102,7 @@ The resulting vehicle feature vector has dimension 22 in SUMO and 18 in Porto-G.
 
 \section{Road-Edge Features}
 
-Road-edge features combine static geometry with traffic state at the current snapshot. These features are used both by the graph encoder and by the temporal GRU branch.
+Road-edge features combine static geometry with traffic state at the current snapshot. These features are used both by the graph encoder and by the temporal GRU branch. Table~\ref{tab:app-road-edge-features} lists the road-edge feature groups.
 
 \begin{table}[t]
     \centering
@@ -159,6 +159,8 @@ Training uses a normalized log target, as described in Sect.~\ref{sec:loss}. Eva
 
 \section{Availability by Dataset}
 
+Table~\ref{tab:app-schema-availability} summarizes which schema elements are available in SUMO, Porto-G, and Porto-T.
+
 \begin{table}[t]
     \centering
     \caption{High-level schema availability by dataset.}
@@ -184,7 +186,7 @@ Porto-T is included in the thesis for trajectory-native baselines. It does not u
 
 \section{Representative Records from Porto-G}
 
-The full Porto-G graph is too large to print in the thesis. The static file in the Porto conversion example contains 75,264 junction records and 79,160 road-edge records. Each snapshot then stores only the active dynamic state for a specific timestamp. The example below is taken from timestamp 1,372,637,303 in the Porto conversion dataset. The corresponding snapshot contains 7 active vehicle nodes, 102 dynamic road-edge records, 14 dynamic graph edges, and 7 ETA labels.
+The full Porto-G graph is too large to print in the thesis. The static file in the Porto conversion example contains 75,264 junction records and 79,160 road-edge records. Each snapshot then stores only the active dynamic state for a specific timestamp. Table~\ref{tab:app-portog-sample-records} gives shortened records from timestamp 1,372,637,303 in the Porto conversion dataset. The corresponding snapshot contains 7 active vehicle nodes, 102 dynamic road-edge records, 14 dynamic graph edges, and 7 ETA labels.
 
 \begin{table}[p]
     \centering
