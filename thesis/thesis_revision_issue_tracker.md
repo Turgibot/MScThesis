@@ -496,7 +496,7 @@ Avoid implying that the thesis experimentally isolates the MoE contribution.
 - Chapter 5 sensitivity analysis.
 - Chapter 7 contribution summary.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 

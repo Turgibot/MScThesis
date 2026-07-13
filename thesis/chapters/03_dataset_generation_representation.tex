@@ -297,9 +297,9 @@ The fused vector $\mathbf{u}_i\in\mathbb{R}^{192}$ is passed to a sparse Top-$k$
 \end{equation}
 where $f_m$ is expert $m$ and $p_{i,m}$ is the router probability assigned to that expert.
 
-Each expert maps the 192-dimensional fused representation to a scalar ETA prediction in the normalized target space used during training. After inference, the prediction is transformed back to seconds for reporting. The MoE head is used because ETA examples are heterogeneous. Short urban trips, longer connector trips, sparse Porto-G snapshots, and dense SUMO snapshots may benefit from different local regression behavior. The shared encoder learns common representations, while the experts can specialize in different regimes.
+Each expert maps the 192-dimensional fused representation to a scalar ETA prediction in the normalized target space used during training. After inference, the prediction is transformed back to seconds for reporting. The MoE head is used as an architectural design choice motivated by the heterogeneity of ETA examples. Short urban trips, longer connector trips, sparse Porto-G snapshots, and dense SUMO snapshots may benefit from different local regression behavior.
 
-We route to $k=2$ of 6 experts as a single shared default across datasets. As shown in Table~\ref{tab:moe-expert-sweep}, this setting gives the best SUMO result by a larger margin while remaining within 0.19\,s MAE of the best Porto-G setting. This avoids per-dataset expert-count tuning while keeping the router tractable at the batch size used in the experiments. Load-balancing regularization, described in Sect.~\ref{sec:loss}, discourages the router from sending most vehicles to only one expert.
+We route to $k=2$ of 6 experts as a single shared default across datasets. As shown in Table~\ref{tab:moe-expert-sweep}, this expert count gives the best SUMO result by a larger margin while remaining within 0.19\,s MAE of the best Porto-G expert-count setting. The one-expert row serves as a single residual MLP-head baseline under the same fused representation. Multi-expert variants improve over this baseline on both datasets, although the sweep should be interpreted as expert-count sensitivity rather than a fully parameter-matched comparison against all possible MLP heads. The six-expert default avoids per-dataset expert-count tuning while keeping the router tractable at the batch size used in the experiments. Load-balancing regularization, described in Sect.~\ref{sec:loss}, discourages the router from sending most vehicles to only one expert.
 
 \begin{table}[t]
     \centering
@@ -308,6 +308,7 @@ We route to $k=2$ of 6 experts as a single shared default across datasets. As sh
         \toprule
         \textbf{Experts} & Porto-G & SUMO \\
         \midrule
+        1 (single expert) & 75.89          & 83.96          \\
         2           & 71.22          & 75.37          \\
         \textbf{3}  & \textbf{68.22} & 73.53          \\
         4           & 69.35          & 74.89          \\
