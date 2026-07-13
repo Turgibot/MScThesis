@@ -36,8 +36,8 @@
 \draw[travedge] (vt) -- (D);
 
 % --- Interaction edges: chain of consecutive same-segment vehicles, k = chain order ---
-\draw[interedge] (vh) -- (vm) node[midway, below, font=\scriptsize] {$\omega(d_{1,2})$};
-\draw[interedge] (vm) -- (vt) node[midway, below, font=\scriptsize] {$\omega(d_{2,3})$};
+\draw[interedge] (vh) -- (vm);
+\draw[interedge] (vm) -- (vt);
 
 % --- Legend ---
 \begin{scope}[yshift=-1.55cm]

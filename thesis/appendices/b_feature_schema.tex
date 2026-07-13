@@ -104,11 +104,7 @@ Dynamic edges encode relations involving active vehicles. The main dynamic relat
     \item \textbf{Interaction edges}: directed edges between consecutive vehicles on the same road segment, following the legal travel direction.
 \end{itemize}
 
-Interaction edges use a distance-based weight
-\begin{equation}
-    \omega(d)=e^{-d/\lambda},
-\end{equation}
-where $d$ is the spacing between consecutive vehicles and $\lambda$ controls the distance scale. A short spacing gives a larger interaction weight. A long spacing gives a smaller weight. The purpose is to expose local vehicle proximity without making every vehicle interact with every other vehicle.
+In the stored dataset, each dynamic edge has \texttt{from}, \texttt{to}, and \texttt{edge\_type} fields. The \texttt{from} and \texttt{to} fields define connectivity and are converted into edge indices by the loader. The \texttt{edge\_type} field determines whether the edge is loaded as a junction-to-vehicle, vehicle-to-junction, or vehicle-to-vehicle relation. Dynamic edges do not carry the 7-dimensional road-edge feature vector and are not zero-padded to that dimension.
 
 \section{Route Features}
 

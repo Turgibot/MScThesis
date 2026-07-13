@@ -335,7 +335,7 @@ Document exactly:
 - Appendix B.
 - Reproducibility appendix.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 

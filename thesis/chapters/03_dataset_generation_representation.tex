@@ -32,7 +32,7 @@ The representation separates persistent infrastructure from transient traffic st
 \begin{figure}[t]
     \centering
     \resizebox{0.95\linewidth}{!}{\input{figures/fig_dynamic_graph.tikz}}
-    \caption{Dynamic, multi-relational traffic graph at snapshot $t$. Junction nodes $V^j$ (black squares) connect via static road edges (solid). Vehicle nodes $V_t^v$ (green circles) on each segment form a position-ordered chain linked by interaction edges (red dotted, weight $\omega(d_{k,k+1})$). Only the chain's head and tail vehicle attach to a junction, via a traversal edge (orange dashed).}\label{fig:dyn-graph}
+    \caption{Dynamic, multi-relational traffic graph at snapshot $t$. Junction nodes $V^j$ (black squares) connect via static road edges (solid). Vehicle nodes $V_t^v$ (green circles) on each segment form a position-ordered chain linked by interaction edges (red dotted). Only the chain's head and tail vehicle attach to a junction, via a traversal edge (orange dashed).}\label{fig:dyn-graph}
 \end{figure}
 
 % Compact components figure: encoder, route encoder, router/MoE
@@ -48,7 +48,7 @@ We define three relation types:
 \begin{enumerate}
     \item \textbf{Road edges ($\rho=\text{road}$):} For adjacent junctions $(u,v)$ with legal direction $u\!\to\!v$, we add $(u,v)\in E_t^{(\text{road})}$, encoding static road topology.
     \item \textbf{Traversal edges ($\rho=\text{trav}$):} For each occupied segment $(a,b)$, order the vehicles currently on it by position from $a$ to $b$ as $v_{(1)}^t,\dots,v_{(n)}^t$. Edges follow the segment's legal travel direction: we add only $(a, v_{(1)}^t)$ and $(v_{(n)}^t, b)$, linking the segment's upstream and downstream junctions to its head and tail vehicle. Interior vehicles $v_{(2)}^t,\dots,v_{(n-1)}^t$ receive no direct junction edge.
-    \item \textbf{Interaction edges ($\rho=\text{inter}$):} Consecutive vehicles on the same segment are chained in the legal travel direction: we add $(v_{(k)}^t, v_{(k+1)}^t)$ for $k=1,\dots,n-1$, weighted by $\omega(d_{k,k+1}(t)) = e^{-d_{k,k+1}(t)/\lambda}$, where $d_{k,k+1}(t)$ is the spacing between consecutive vehicles. A segment with a single vehicle ($n{=}1$) has no interaction edges, and that vehicle is both head and tail.
+    \item \textbf{Interaction edges ($\rho=\text{inter}$):} Consecutive vehicles on the same segment are chained in the legal travel direction: we add $(v_{(k)}^t, v_{(k+1)}^t)$ for $k=1,\dots,n-1$. The implemented encoder treats this as an unweighted heterogeneous relation; spacing information is available indirectly through the connected vehicle states and their positions on the road segment. A segment with a single vehicle ($n{=}1$) has no interaction edges, and that vehicle is both head and tail.
 \end{enumerate}
 
 The three edge types serve different roles. Road edges preserve physical connectivity. Traversal edges attach moving vehicles to the static network without connecting every vehicle directly to every nearby junction. Interaction edges expose local spacing along a road segment, which is a compact proxy for immediate vehicle-to-vehicle traffic conditions. This keeps the graph sparse while still allowing information to flow between road structure and vehicle state.
@@ -76,6 +76,8 @@ The feature design follows two principles. First, each feature must be available
         \bottomrule
     \end{tabular}
 \end{table}
+
+The 7-dimensional edge feature vector in Table~\ref{tab:node-edge-features} applies only to persistent road edges. Dynamic traversal and interaction edges are stored with \texttt{from}, \texttt{to}, and \texttt{edge\_type} fields. During loading, \texttt{from} and \texttt{to} are converted into source and destination indices, while \texttt{edge\_type} determines the heterogeneous relation: junction-to-vehicle, vehicle-to-junction, or vehicle-to-vehicle. These dynamic edges carry no additional edge-attribute vector and are not zero-padded to the road-edge feature dimension. Their type is represented structurally by the heterogeneous relation itself.
 
 \subsection{Route Intent}
 In addition to graph-based relations, each vehicle node carries a feature called \texttt{vehicle\_route\_left}: the ordered sequence of edge IDs remaining along its route, from the vehicle's current edge (exclusive) to its destination. The source of this route differs by dataset. In SUMO, we compute a single shortest path at trip start over $E^{\mathrm{road}}$ using fixed, pre-traffic edge costs and record its ordered edge-ID list. In Porto-G, the ordered route is obtained offline by converting the recorded GPS trajectory through the map-matching procedure described in Sect.~\ref{sec:porto-conversion}. Once the route is available in either domain, each snapshot uses the same representation: at snapshot $t$, we locate the vehicle's current edge within this list and take the suffix following it, which shrinks monotonically as the vehicle progresses. The sequence is summarized by the Route Encoder, shown in Fig.~\ref{fig:components}b (edge-ID embedding with mean pooling), and concatenated into the fused vehicle representation. No other route-derived input is used.
@@ -218,12 +220,14 @@ Let $N_t=|V_t|$ be the number of nodes in the final snapshot, $M_t=|E_t|$ the nu
 
 \subsubsection{Graph Encoder}
 
-The graph encoder processes the final graph snapshot $G_t$. Its input is the heterogeneous traffic graph with node features, edge indices, relation types, and 7-dimensional road-edge features. Its output is a 128-dimensional embedding for every node in the snapshot:
+The graph encoder processes the final graph snapshot $G_t$. Its input is the heterogeneous traffic graph with node features, relation-specific edge indices, and 7-dimensional edge attributes for the road-edge relation only. Its output is a 128-dimensional embedding for every node in the snapshot:
 \begin{equation}
     \mathbf{H}_t = \mathrm{GraphEncoder}(G_t) \in \mathbb{R}^{N_t \times 128}.
 \end{equation}
 
 The encoder uses two GATv2-based layers~\cite{brody2022gatv2} with edge features, four attention heads per layer, GELU activations~\cite{hendrycks2016gelu}, residual connections, LayerNorm, and dropout 0.1. The purpose of this block is to let each node aggregate information from its graph neighborhood. For a vehicle node, this neighborhood may include the road segment it occupies, nearby vehicles linked by interaction edges, and junction context through traversal edges. For a junction node, it includes adjacent road topology and attached vehicle chains.
+
+The implementation uses separate GATv2 convolutions for the road, junction-to-vehicle, vehicle-to-junction, and vehicle-to-vehicle relations inside a shared heterogeneous graph encoder. The road-edge convolution receives the 7-dimensional road-edge attributes. The dynamic-edge convolutions receive only their relation-specific edge indices, with no scalar or one-hot edge attributes.
 
 GATv2 is used because attention allows the encoder to weight neighboring nodes and edge features differently for each prediction context. In traffic graphs, not every adjacent relation has equal importance. A nearby vehicle, a downstream junction, and a static road edge carry different information. Attention provides a flexible way to learn these differences without hard-coding fixed propagation weights. The two-layer structure lets information pass beyond immediate neighbors while keeping the encoder shallow enough for large graph snapshots.
 
