@@ -130,6 +130,7 @@ The full DSTRA-GNN model uses:
 \end{itemize}
 
 The six-expert setting is used as one shared default across SUMO and Porto-G. It is not separately tuned per dataset.
+For the reported MoE configuration, router temperature is 1.2, training-time logit noise has std 0.15, Top-$k$ uses $k=2$ with renormalized selected weights, load-balancing weight is 0.05, and KL-to-uniform router regularization weight is 0.002.
 Empty \texttt{vehicle\_route\_left} lists are encoded as the zero route vector.
 
 \section{Ablation Variants}

@@ -291,11 +291,18 @@ The purpose of fusion is to place the three information sources in a shared pred
 
 \subsubsection{Mixture-of-Experts Prediction Head}
 
-The fused vector $\mathbf{u}_i\in\mathbb{R}^{192}$ is passed to a sparse Top-$k$ Mixture-of-Experts head, following the general mixture-of-experts idea~\cite{jacobs1991moe} and modern sparse routing variants~\cite{shazeer2017outrageously}. The head contains six expert networks. A router computes a score for each expert, converts the scores into routing probabilities, and selects the top $k=2$ experts for each vehicle. Only those selected experts contribute to that vehicle's prediction. The final output is a weighted sum of the selected expert outputs:
+The fused vector $\mathbf{u}_i\in\mathbb{R}^{192}$ is passed to a sparse Top-$k$ Mixture-of-Experts head, following the general mixture-of-experts idea~\cite{jacobs1991moe} and modern sparse routing variants~\cite{shazeer2017outrageously}. The head contains six expert networks. For vehicle $i$, the router produces logits $\mathbf{s}_i\in\mathbb{R}^{E}$ over $E$ experts. During training only, Gaussian noise with std 0.15 is added to these logits; no routing noise is used at evaluation time. The logits are then divided by temperature $\tau=1.2$. The full softmax probabilities over all experts are used for load-balancing statistics, while prediction uses sparse Top-$k$ routing. Specifically, the model selects the top $k=2$ logits and applies a softmax only over those selected logits, so the selected expert weights are renormalized to sum to one:
 \begin{equation}
-    \hat{y}_i = \sum_{m\in\mathrm{TopK}(i)} p_{i,m} f_m(\mathbf{u}_i),
+    g_{i,m} =
+    \frac{\exp(s_{i,m}/\tau)}
+    {\sum_{m'\in\mathrm{TopK}(i)}\exp(s_{i,m'}/\tau)}
+    \quad \text{for } m\in\mathrm{TopK}(i).
 \end{equation}
-where $f_m$ is expert $m$ and $p_{i,m}$ is the router probability assigned to that expert.
+Only the selected experts contribute to the prediction:
+\begin{equation}
+    \hat{y}_i = \sum_{m\in\mathrm{TopK}(i)} g_{i,m} f_m(\mathbf{u}_i),
+\end{equation}
+where $f_m$ is expert $m$.
 
 Each expert maps the 192-dimensional fused representation to a scalar ETA prediction in the normalized target space used during training. After inference, the prediction is transformed back to seconds for reporting. The MoE head is used as an architectural design choice motivated by the heterogeneity of ETA examples. Short urban trips, longer connector trips, sparse Porto-G snapshots, and dense SUMO snapshots may benefit from different local regression behavior.
 
@@ -345,12 +352,28 @@ where $y_{sec}$ is the raw ETA in seconds and $(\mu,\sigma)$ are computed on the
 \begin{equation}
 \mathcal{L}_{\text{MAE}} = \frac{1}{N}\sum_{i=1}^N \big| \hat{y}_i - y_i \big|,
 \end{equation}
-where $\hat{y}_i$ and $y_i$ are the predicted and true values in $y_{\log,z}$ space. Metrics (MAE, RMSE, MAPE) are reported after inverting to seconds. The optimization objective includes MoE load balancing and optional router regularization:
+where $\hat{y}_i$ and $y_i$ are the predicted and true values in $y_{\log,z}$ space. Metrics (MAE, RMSE, MAPE) are reported after inverting to seconds. The optimization objective includes MoE load balancing and KL-to-uniform router regularization:
 \begin{equation}
-\mathcal{L} = \mathcal{L}_{\text{MAE}} + \lambda_{\text{lb}}\,\mathcal{L}_{\text{lb}} \quad (\text{and optionally }
-\lambda_{\text{kl}}\,\mathrm{KL}(p\,\Vert\,\text{Uniform})),
+\mathcal{L} = \mathcal{L}_{\text{MAE}} + 0.05\,\mathcal{L}_{\text{lb}} + 0.002\,\mathcal{L}_{\text{kl}}.
 \end{equation}
-where $\mathcal{L}_{\text{lb}}$ encourages uniform expert usage via importance/load terms from the router, and $p$ are routing probabilities. We set $\lambda_{\text{lb}}{=}0.05$, an optional $\lambda_{\text{kl}}{=}0.002$, a router temperature of 1.2, and additive Gaussian logit noise (std 0.15) during training.
+Let $\pi_{i,e}$ be the full softmax router probability for expert $e$ before Top-$k$ masking. Expert importance is
+\begin{equation}
+    I_e = \frac{1}{N}\sum_i \pi_{i,e}.
+\end{equation}
+Expert load is computed from the selected Top-$k$ indices:
+\begin{equation}
+    L_e = \frac{1}{N}\sum_i \sum_{r=1}^{k}
+    \mathbf{1}\{\mathrm{TopK}_r(i)=e\}.
+\end{equation}
+The load-balancing loss follows the Switch-style form
+\begin{equation}
+    \mathcal{L}_{\text{lb}} = E\sum_e I_e L_e,
+\end{equation}
+and the router regularizer is implemented as KL-to-uniform:
+\begin{equation}
+    \mathcal{L}_{\text{kl}} = \sum_e I_e \log(E I_e + 10^{-8}).
+\end{equation}
+If an expert receives no selected samples in a batch, it is skipped for that batch; its load is zero and it contributes no expert output for that batch.
 
 We train with AdamW~\cite{loshchilov2019adamw} (lr $10^{-3}$, weight decay $10^{-2}$), a two-epoch linear warmup followed by cosine decay, batch size 6, and early stopping with patience 50 over a maximum of 500 epochs. The training scripts cap the number of gradient steps per epoch for tractability on the large snapshot datasets. This configuration is shared by all six ablation variants on both SUMO and Porto-G, with no per-dataset or per-variant tuning, isolating the effect of the architectural toggles, defined in Sect.~\ref{sec:ablation-variants}, rather than per-run tuning. Training runs on a single NVIDIA RTX 5080 GPU: one training step takes $\sim$0.18\,s on SUMO ($1{,}294$ road edges, up to $\sim$282 active vehicles per snapshot) and a comparable time on Porto-G (larger but sparser graphs, $\sim$10--15 active vehicles per snapshot), with a full run completing within a few hours per seed per variant and no training instability observed.
 

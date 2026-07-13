@@ -520,7 +520,7 @@ Document the exact reported configuration, not “optional” alternatives.
 - Appendix C.
 - Hyperparameter table.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
