@@ -813,7 +813,7 @@ Check the generator and explain the naming convention, or correct the count.
 - Feature schema.
 - Figures/maps.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
