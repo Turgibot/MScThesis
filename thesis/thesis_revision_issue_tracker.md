@@ -1056,7 +1056,7 @@ Distinguish:
 
 Formal significance testing is not necessarily required, but effect size and seed variability should guide the language.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
