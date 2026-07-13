@@ -135,7 +135,7 @@ The six-expert setting is used as one shared default across SUMO and Porto-G. It
 
 The ablation variants are:
 \begin{itemize}
-    \item \texttt{base\_graph}: static road graph only.
+    \item \texttt{base\_graph}: vehicle nodes plus static junction-road graph, with vehicle nodes isolated from the graph because dynamic edges are disabled.
     \item \texttt{dynamic\_graph}: static graph plus dynamic traversal and interaction edges.
     \item \texttt{route\_aware\_graph}: dynamic graph plus route encoder.
     \item \texttt{temporal\_base}: static graph plus temporal road-edge aggregation.

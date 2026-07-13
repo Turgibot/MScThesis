@@ -98,7 +98,7 @@ This protocol separates model selection from final reporting. Validation is used
 \section{Ablation Variants}\label{sec:ablation-variants}
 We compare six code-defined variants (shared encoder and training protocol) on \emph{both} SUMO and Porto-G. Table~\ref{tab:ablation_variants} summarizes the variants and which components are enabled:
 \begin{itemize}
-    \item \texttt{base\_graph}: static road graph only, no dynamic edges, no temporal, no route features.
+    \item \texttt{base\_graph}: vehicle nodes and the static junction-road graph are present, but dynamic traversal/interaction edges are disabled. Vehicle nodes are therefore isolated from the road graph and from other vehicles; predictions use each vehicle's own feature vector through the shared encoder and prediction head, with no temporal or route features.
     \item \texttt{dynamic\_graph}: adds dynamic edges (junction$\to$vehicle, vehicle$\to$vehicle, vehicle$\to$junction), no temporal, no route features.
     \item \texttt{route\_aware\_graph}: adds route features/encoder and dynamic edges, no temporal.
     \item \texttt{temporal\_base}: temporal context from static-road edges only for the first $H{-}1$ snapshots, no route features, spatial encoder uses only static edges.

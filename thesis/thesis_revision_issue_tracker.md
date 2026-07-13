@@ -358,7 +358,7 @@ Use the actual implementation.
 - Chapter 4 ablation table.
 - Chapter 5 interpretation of A1→A2.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
