@@ -948,7 +948,7 @@ Avoid:
 - Chapter 6.
 - Chapter 7.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
