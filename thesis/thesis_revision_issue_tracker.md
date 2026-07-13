@@ -1431,7 +1431,7 @@ Ensure that the Abstract, Introduction, Results, Discussion, and Conclusion all 
 - what DSTRA-GNN actually receives;
 - which results are strong and which are tentative.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
