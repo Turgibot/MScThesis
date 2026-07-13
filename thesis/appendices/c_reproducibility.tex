@@ -151,6 +151,8 @@ These variants are evaluated independently on SUMO and Porto-G. All A1--A6 ablat
 
 All baselines used for the reported tables are implemented in the companion model repository at commit \texttt{a45a089}. The cited papers define the baseline families, but the executable results in this thesis come from the local scripts listed in Table~\ref{tab:app-baseline-details}. Unless stated otherwise, baselines use the same chronological splits, protocol-range filtering, target labels, and test metrics as Chapter~\ref{sec4}. Validation MAE is used for checkpoint selection when a trainable model has early stopping. For neural baselines, seed 42 is used unless a table explicitly reports multiple seeds.
 
+For SUMO p95 baseline reporting, classical and route-sum baselines are evaluated on the same retained labeled rows used for the p95 graph evaluation. Predictions are clipped to be non-negative where applicable. Route-sum uses meter-scale edge lengths and m/s historical speeds, with a minimum-speed clamp.
+
 \begin{table}[t]
     \centering
     \caption{Baseline implementation details.}

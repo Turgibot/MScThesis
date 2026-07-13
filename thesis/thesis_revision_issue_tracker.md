@@ -926,7 +926,7 @@ Add simple sanity baselines if useful:
 
 If the current results are correct, explain why these baselines are weak in this setting.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
