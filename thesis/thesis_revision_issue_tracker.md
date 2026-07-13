@@ -696,7 +696,7 @@ If the test population is selected using known completed-trip duration, describe
 - Chapter 6 limitations/fairness.
 - Appendix C.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
