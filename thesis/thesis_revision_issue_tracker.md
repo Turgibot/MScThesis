@@ -1397,7 +1397,7 @@ Check every occurrence of:
 - “interaction edges”;
 - “traversal edges”.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 

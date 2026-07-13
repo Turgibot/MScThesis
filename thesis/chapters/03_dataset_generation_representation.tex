@@ -394,9 +394,9 @@ Per-snapshot spatial encoding is $\mathcal{O}(|E_t|)$. Temporal aggregation is $
 \section{Problem Statement}
 Given a temporal window of dynamic graphs $\mathcal{G}_{t-H+1:t}=\{G_{\tau}\}_{\tau=t-H+1}^{t}$, where each snapshot $G_{\tau}$ contains static junction nodes $V^{j}$, dynamic vehicle nodes $V_{\tau}^{v}$, static road edges, and time-varying interaction edges, the goal is to predict per-vehicle ETAs at the final snapshot $t^*{=}t$. We learn a function $f_{\theta}$ that maps
 \begin{equation}
-f_{\theta}\big(\mathcal{G}_{t-H+1:t},\,\texttt{route\_left}_t\big) \,\to\, \hat{\mathbf{y}}_t \in \mathbb{R}^{|V_t^v|},
+f_{\theta}\big(\mathcal{G}_{t-H+1:t},\,\texttt{vehicle\_route\_left}_t\big) \,\to\, \hat{\mathbf{y}}_t \in \mathbb{R}^{|V_t^v|},
 \end{equation}
-where $\texttt{route\_left}_t$ is each vehicle's remaining route as of the final snapshot $t$ only, and $\hat{\mathbf{y}}_t[i]$ is the predicted ETA for vehicle $i\in V_t^v$ after converting the model output back to seconds. The corresponding seconds-space evaluation MAE over vehicles present at $t$ is
+where $\texttt{vehicle\_route\_left}_t$ is each vehicle's remaining route as of the final snapshot $t$ only, and $\hat{\mathbf{y}}_t[i]$ is the predicted ETA for vehicle $i\in V_t^v$ after converting the model output back to seconds. The corresponding seconds-space evaluation MAE over vehicles present at $t$ is
 \begin{equation}
 \mathrm{MAE}_{sec}(t) = \frac{1}{|V_t^v|}\sum_{i\in V_t^v} \big| \hat{y}_t[i] - y_t[i] \big|.
 \end{equation}
