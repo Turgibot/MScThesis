@@ -1,6 +1,6 @@
 # MSc Thesis Writing Plan
 
-Working title: **Route-Aware Dynamic Graph Neural Networks for ETA Prediction**
+Working title: **Dynamic Spatio-Temporal Route-Aware Graph Neural Networks for ETA Prediction**
 
 Target length: about **70 thesis pages** excluding bibliography and appendices. Use LaTeX with a `report` or university thesis class, one chapter per file, BibTeX/BibLaTeX references, and a `figures/` tree copied or linked from the publication folders.
 

@@ -78,7 +78,7 @@ The feature design follows two principles. First, each feature must be available
 \end{table}
 
 \subsection{Route Intent}
-In addition to graph-based relations, each vehicle node carries a feature called \texttt{vehicle\_route\_left}: the ordered sequence of edge IDs remaining along its pre-computed source--destination path, from the vehicle's current edge (exclusive) to its destination. At trip start, we compute a single shortest path over $E^{\mathrm{road}}$ using fixed, pre-traffic edge costs and record its ordered edge-ID list. At snapshot $t$, we locate the vehicle's current edge within this list and take the suffix following it, which shrinks monotonically as the vehicle progresses. The sequence is summarized by the Route Encoder, shown in Fig.~\ref{fig:components}b (edge-ID embedding with mean pooling), and concatenated into the fused vehicle representation. No other route-derived input is used.
+In addition to graph-based relations, each vehicle node carries a feature called \texttt{vehicle\_route\_left}: the ordered sequence of edge IDs remaining along its route, from the vehicle's current edge (exclusive) to its destination. The source of this route differs by dataset. In SUMO, we compute a single shortest path at trip start over $E^{\mathrm{road}}$ using fixed, pre-traffic edge costs and record its ordered edge-ID list. In Porto-G, the ordered route is obtained offline by converting the recorded GPS trajectory through the map-matching procedure described in Sect.~\ref{sec:porto-conversion}. Once the route is available in either domain, each snapshot uses the same representation: at snapshot $t$, we locate the vehicle's current edge within this list and take the suffix following it, which shrinks monotonically as the vehicle progresses. The sequence is summarized by the Route Encoder, shown in Fig.~\ref{fig:components}b (edge-ID embedding with mean pooling), and concatenated into the fused vehicle representation. No other route-derived input is used.
 
 This route suffix is the explicit route-awareness signal. It tells the model which road segments remain relevant to the vehicle, rather than requiring the model to infer the future path only from current position, destination, or historical averages. This is especially important when two vehicles are close in space but will soon diverge. Nearby traffic may be irrelevant if it lies off the remaining route, while a more distant downstream segment may matter if it will be reached later in the trip.
 
@@ -223,7 +223,7 @@ The graph encoder processes the final graph snapshot $G_t$. Its input is the het
     \mathbf{H}_t = \mathrm{GraphEncoder}(G_t) \in \mathbb{R}^{N_t \times 128}.
 \end{equation}
 
-The encoder uses two GATv2-based layers with edge features, four attention heads per layer, GELU activations, residual connections, LayerNorm, and dropout 0.1. The purpose of this block is to let each node aggregate information from its graph neighborhood. For a vehicle node, this neighborhood may include the road segment it occupies, nearby vehicles linked by interaction edges, and junction context through traversal edges. For a junction node, it includes adjacent road topology and attached vehicle chains.
+The encoder uses two GATv2-based layers~\cite{brody2022gatv2} with edge features, four attention heads per layer, GELU activations~\cite{hendrycks2016gelu}, residual connections, LayerNorm, and dropout 0.1. The purpose of this block is to let each node aggregate information from its graph neighborhood. For a vehicle node, this neighborhood may include the road segment it occupies, nearby vehicles linked by interaction edges, and junction context through traversal edges. For a junction node, it includes adjacent road topology and attached vehicle chains.
 
 GATv2 is used because attention allows the encoder to weight neighboring nodes and edge features differently for each prediction context. In traffic graphs, not every adjacent relation has equal importance. A nearby vehicle, a downstream junction, and a static road edge carry different information. Attention provides a flexible way to learn these differences without hard-coding fixed propagation weights. The two-layer structure lets information pass beyond immediate neighbors while keeping the encoder shallow enough for large graph snapshots.
 
@@ -235,7 +235,7 @@ The temporal aggregator processes the pre-final part of the window, $\{G_{t-H+1}
 \end{equation}
 Each road edge therefore has a 29-step history describing recent speed, density, demand, occupancy, and static road attributes.
 
-A single-layer GRU with hidden size 128 processes each road-edge sequence. The final hidden state is a 128-dimensional temporal summary for that edge. These edge summaries are then projected, normalized, and mean-pooled over all static road edges to produce one graph-level temporal context vector:
+A single-layer GRU~\cite{cho2014gru} with hidden size 128 processes each road-edge sequence. The final hidden state is a 128-dimensional temporal summary for that edge. These edge summaries are then projected, normalized, and mean-pooled over all static road edges to produce one graph-level temporal context vector:
 \begin{equation}
     \mathbf{c}_t \in \mathbb{R}^{128}.
 \end{equation}
@@ -281,7 +281,7 @@ The purpose of fusion is to place the three information sources in a shared pred
 
 \subsubsection{Mixture-of-Experts Prediction Head}
 
-The fused vector $\mathbf{u}_i\in\mathbb{R}^{192}$ is passed to a sparse Top-$k$ Mixture-of-Experts head. The head contains six expert networks. A router computes a score for each expert, converts the scores into routing probabilities, and selects the top $k=2$ experts for each vehicle. Only those selected experts contribute to that vehicle's prediction. The final output is a weighted sum of the selected expert outputs:
+The fused vector $\mathbf{u}_i\in\mathbb{R}^{192}$ is passed to a sparse Top-$k$ Mixture-of-Experts head, following the general mixture-of-experts idea~\cite{jacobs1991moe} and modern sparse routing variants~\cite{shazeer2017outrageously}. The head contains six expert networks. A router computes a score for each expert, converts the scores into routing probabilities, and selects the top $k=2$ experts for each vehicle. Only those selected experts contribute to that vehicle's prediction. The final output is a weighted sum of the selected expert outputs:
 \begin{equation}
     \hat{y}_i = \sum_{m\in\mathrm{TopK}(i)} p_{i,m} f_m(\mathbf{u}_i),
 \end{equation}
@@ -341,7 +341,7 @@ where $\hat{y}_i$ and $y_i$ are the predicted and true values in $y_{\log,z}$ sp
 \end{equation}
 where $\mathcal{L}_{\text{lb}}$ encourages uniform expert usage via importance/load terms from the router, and $p$ are routing probabilities. We set $\lambda_{\text{lb}}{=}0.05$, an optional $\lambda_{\text{kl}}{=}0.002$, a router temperature of 1.2, and additive Gaussian logit noise (std 0.15) during training.
 
-We train with AdamW (lr $10^{-3}$, weight decay $10^{-2}$), linear warmup then cosine annealing ($T_{\text{max}}{=}200$), batch size 2, 200 epochs. This configuration is shared by all six ablation variants on both SUMO and Porto-G, with no per-dataset or per-variant tuning, isolating the effect of the architectural toggles, defined in Sect.~\ref{sec:ablation-variants}, rather than per-run tuning. Training runs on a single NVIDIA RTX 5080 GPU at batch size 2: one step takes $\sim$0.18\,s on SUMO ($1{,}294$ road edges, up to $\sim$282 active vehicles per snapshot) and a comparable time on Porto-G (larger but sparser graphs, $\sim$10--15 active vehicles per snapshot), with a full run completing within a few hours per seed per variant and no training instability observed.
+We train with AdamW~\cite{loshchilov2019adamw} (lr $10^{-3}$, weight decay $10^{-2}$), linear warmup then cosine annealing ($T_{\text{max}}{=}200$), batch size 2, 200 epochs. This configuration is shared by all six ablation variants on both SUMO and Porto-G, with no per-dataset or per-variant tuning, isolating the effect of the architectural toggles, defined in Sect.~\ref{sec:ablation-variants}, rather than per-run tuning. Training runs on a single NVIDIA RTX 5080 GPU at batch size 2: one step takes $\sim$0.18\,s on SUMO ($1{,}294$ road edges, up to $\sim$282 active vehicles per snapshot) and a comparable time on Porto-G (larger but sparser graphs, $\sim$10--15 active vehicles per snapshot), with a full run completing within a few hours per seed per variant and no training instability observed.
 
 For completeness, we report the following definitions used in evaluation:
 \begin{equation}

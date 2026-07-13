@@ -82,6 +82,8 @@ The Smart Simulative Route study~\cite{SmartSimulativeRoute2025}, whose motivati
 
 Public trajectory datasets provide the complementary side. The Porto taxi dataset~\cite{moreira2013porto} is open, large, and widely used in ETA research. It is especially useful here because it supports comparison with trajectory-native baselines such as DeepTTE and MetaTTE~\cite{deepTTE2018,wang2022metatte}. However, Porto provides GPS trajectories rather than planned routes or dynamic graph snapshots. The Porto-G conversion described in later chapters reconstructs route structure from GPS traces and expresses the data in the same graph schema as SUMO. The conversion and dataset-validation process are described in detail in the accepted NiDS paper~\cite{tordjman2026nids}.
 
+Map matching is commonly formulated as the problem of inferring a road-network path from a sequence of noisy GPS observations~\cite{quddus2007mapmatching}. Existing approaches range from point-wise nearest-road matching to sequence-aware methods, including Hidden Markov Model-based and routing-constrained approaches~\cite{newson2009hmm,lou2009mapmatching}. For Porto-G, we use a routing-constrained conversion procedure tailored to the dataset-generation pipeline: candidate road-network paths are generated using A$^\ast$ search and scored against the recorded GPS trajectory, as described in Sect.~\ref{sec:porto-conversion} and Appendix~\ref{app:route-matching}.
+
 Together, SUMO and Porto-G serve different roles. SUMO provides complete observability and controlled ablations. Porto-G tests whether the same representation remains learnable on real trajectories with map-matching noise and real trip behavior.
 
 \section{Summary and Positioning}

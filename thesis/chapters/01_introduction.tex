@@ -65,7 +65,7 @@ The experiments evaluate temporality explicitly through ablations that compare s
 \subsection{Dataset Gap and Research Opportunity}
 \label{sec:intro-gap}
 
-Open ETA research lacks a public, reproducible setting that combines graph topology, per-vehicle dynamics, explicit route context, temporal snapshots, and ETA labels. Trajectory datasets provide real trips but not route-aware graph state. Sensor datasets provide graph time series but not individual vehicle routes. Production systems use the desired ingredients but do not expose them.
+Existing public ETA benchmarks do not typically combine graph topology, per-vehicle dynamics, explicit route context, temporal snapshots, and ETA labels within a single reproducible setting. Trajectory datasets provide real trips but not route-aware graph state. Sensor datasets provide graph time series but not individual vehicle routes. Production systems use the desired ingredients but do not expose them.
 
 This motivates the use of SUMO simulation. In simulation, routes are known, traffic state can be sampled regularly, and labels can be generated consistently. This supports controlled ablations under known data conditions.
 
@@ -92,9 +92,9 @@ The main contributions of the thesis are:
 
 \begin{enumerate}
     \item \textbf{Route-aware dynamic graph representation.} A vehicle-level ETA representation combining static road topology, dynamic vehicle state, interaction edges, remaining-route context, temporal snapshots, and ETA labels.
-    \item \textbf{Open graph ETA datasets.} A controlled SUMO graph dataset designed to fill the absence of open route-aware dynamic graph ETA benchmarks, together with Porto-G, a graph conversion of the public Porto taxi trajectory dataset.
+    \item \textbf{Open graph ETA datasets.} A controlled SUMO graph dataset designed to provide an open benchmark for route-aware dynamic graph ETA prediction, together with Porto-G, a graph conversion of the public Porto taxi trajectory dataset into the same route-aware dynamic graph representation.
     \item \textbf{Trajectory-to-graph conversion.} A conversion approach that reconstructs route structure from GPS traces using network preparation, repair, route matching, projection, snapshot aggregation, and label alignment.
-    \item \textbf{DSTRA-GNN model.} A Dynamic Spatio-Temporal Route-Aware Graph Neural Network that combines graph encoding, route encoding, temporal aggregation, and a Mixture-of-Experts ETA prediction head.
+    \item \textbf{DSTRA-GNN model.} A graph-native ETA model designed to exploit the proposed representation by combining graph encoding, route encoding, temporal aggregation, and a Mixture-of-Experts prediction head.
     \item \textbf{Component-level experimental evaluation.} An evaluation that isolates graph, route, and temporal contributions through ablations on SUMO and Porto-G, and compares the full graph-native model with classical, graph-native, and trajectory-native baselines.
 \end{enumerate}
 
