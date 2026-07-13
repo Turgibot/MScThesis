@@ -211,7 +211,7 @@ Let $N_t=|V_t|$ be the number of nodes in the final snapshot, $M_t=|E_t|$ the nu
         Graph encoder & $G_t$ with node features and 7-dim edge features & node embeddings in $\mathbb{R}^{N_t\times128}$ & encode topology and local traffic state \\
         Vehicle selection & $\mathbb{R}^{N_t\times128}$ & $\mathbb{R}^{B_t\times128}$ & keep ETA target nodes only \\
         Route encoder & edge-ID sequence of length $L_i$ & route vector in $\mathbb{R}^{64}$ per vehicle & summarize remaining path \\
-        Temporal aggregator & road-edge sequence in $\mathbb{R}^{R\times(H-1)\times7}$ & graph context in $\mathbb{R}^{128}$ & summarize recent network evolution \\
+        Temporal aggregator & dynamic road-state sequence over $R$ road edges and $H{-}1$ snapshots & graph context vector & summarize recent network evolution \\
         Fusion MLP & vehicle, route, and temporal vectors & fused vector in $\mathbb{R}^{192}$ per vehicle & combine prediction context \\
         MoE head & fused vector in $\mathbb{R}^{192}$ & scalar ETA per vehicle & produce final prediction \\
         \bottomrule
@@ -233,15 +233,15 @@ GATv2 is used because attention allows the encoder to weight neighboring nodes a
 
 \subsubsection{Temporal Aggregator}
 
-The temporal aggregator processes the pre-final part of the window, $\{G_{t-H+1},\ldots,G_{t-1}\}$. For each persistent road edge, it builds a feature sequence of length $H-1$. With $H=30$ and 7 edge features, the temporal input has shape
+The temporal aggregator processes the pre-final part of the window, $\{G_{t-H+1},\ldots,G_{t-1}\}$. For each persistent road edge, it builds a feature sequence of length $H-1$ using only dynamic road-state features, so the temporal branch captures changes in traffic state rather than repeated static road attributes. The temporal input has shape
 \begin{equation}
-    \mathbf{X}^{\mathrm{road}}_{t-H+1:t-1} \in \mathbb{R}^{R \times 29 \times 7}.
+    \mathbf{X}^{\mathrm{road}}_{t-H+1:t-1} \in \mathbb{R}^{R \times (H-1) \times d_{\mathrm{dyn}}},
 \end{equation}
-Each road edge therefore has a 29-step history describing recent speed, density, demand, occupancy, and static road attributes.
+where $d_{\mathrm{dyn}}$ is the dynamic road-state feature dimension. Each road edge therefore has a history describing recent traffic state, including speed, density, demand, and occupancy.
 
-A single-layer GRU~\cite{cho2014gru} with hidden size 128 processes each road-edge sequence. The final hidden state is a 128-dimensional temporal summary for that edge. These edge summaries are then projected, normalized, and mean-pooled over all static road edges to produce one graph-level temporal context vector:
+A single-layer GRU~\cite{cho2014gru} processes each road-edge sequence. The final hidden state is a temporal summary for that edge. These edge summaries are normalized, projected to the edge-representation dimension $d_{\mathrm{edge}}$, and mean-pooled over all static road edges to produce one graph-level temporal context vector:
 \begin{equation}
-    \mathbf{c}_t \in \mathbb{R}^{128}.
+    \mathbf{c}_t \in \mathbb{R}^{d_{\mathrm{edge}}}.
 \end{equation}
 This context is broadcast to all vehicle predictions in the final snapshot.
 
@@ -329,7 +329,7 @@ We route to $k=2$ of 6 experts as a single shared default across datasets. As sh
 \begin{figure}[t]
     \centering
     \resizebox{\linewidth}{!}{\input{figures/fig_temporal_gru_detail.tikz}}
-    \caption{Temporal GRU detail: per-edge feature sequences across $H{-}1$ snapshots are projected, processed by a GRU (hidden size 128), reduced via the final hidden state + LayerNorm, projected back to edge dimension, then mean-pooled over static edges to a graph-level context vector.}\label{fig:gru-detail}
+    \caption{Temporal GRU detail: per-edge dynamic road-state sequences across $H{-}1$ snapshots are projected, processed by a GRU, reduced via the final hidden state + LayerNorm, projected to edge dimension, then mean-pooled over static edges to a graph-level context vector.}\label{fig:gru-detail}
 \end{figure}
 
 \subsection{Learning Objective and Training Protocol}\label{sec:loss}

@@ -428,7 +428,7 @@ Check the code and make:
 
 all state the same actual dimensions.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
