@@ -831,7 +831,7 @@ Verify from the experiment environment/logs and correct the thesis if necessary.
 - Appendix C.
 - Any paper/repository documentation reporting runtime.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
