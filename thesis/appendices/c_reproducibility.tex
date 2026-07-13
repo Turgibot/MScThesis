@@ -150,12 +150,30 @@ These variants are evaluated independently on SUMO and Porto-G. A3--A6 report me
 
 \section{Baseline Notes}
 
-The baseline ladder includes classical, tabular, trajectory-native, and graph-native methods:
-\begin{itemize}
-    \item AVG, LR, and GBM use trip-level or route-geometry features.
-    \item TEMP, DeepTTE, MetaTTE, WDR, and STNN use Porto-T trajectory inputs.
-    \item Route-sum, DCRNN, and DSTRA-GNN use graph inputs on Porto-G or SUMO.
-\end{itemize}
+All baselines used for the reported tables are implemented in the companion model repository at commit \texttt{a45a089}. The cited papers define the baseline families, but the executable results in this thesis come from the local scripts listed in Table~\ref{tab:app-baseline-details}. Unless stated otherwise, baselines use the same chronological splits, protocol-range filtering, target labels, and test metrics as Chapter~\ref{sec4}. Validation MAE is used for checkpoint selection when a trainable model has early stopping. For neural baselines, seed 42 is used unless a table explicitly reports multiple seeds.
+
+\begin{table}[t]
+    \centering
+    \caption{Baseline implementation details.}
+    \label{tab:app-baseline-details}
+    {\scriptsize\setlength{\tabcolsep}{3pt}%
+    \begin{tabular}{@{}p{0.13\textwidth}p{0.23\textwidth}p{0.55\textwidth}@{}}
+        \toprule
+        \textbf{Baseline} & \textbf{Script} & \textbf{Implementation details} \\
+        \midrule
+        AVG & \texttt{models/run\_avg.py} & Historical OD-grid and hour lookup with OD-hour, OD-only, and global fallbacks. Porto uses 0.01-degree OD cells and 24 time slots; SUMO uses 1000\,m OD cells. \\
+        LR & \texttt{models/run\_lr.py} & Scikit-learn linear regression on standardized geometry and temporal features: OD distance, path distance, tortuosity, bearing, hour, day-of-week, weekend/holiday flags, and log OD distance. Target is seconds, without log transformation. \\
+        GBM & \texttt{models/run\_gbm.py} & LightGBM regression with MAE objective, 1000 estimators, learning rate 0.05, 63 leaves, subsample/column-sample 0.8, L1/L2 regularization 0.1, and 50-round validation early stopping. \\
+        TEMP & \texttt{models/run\_temp.py} & Porto-T segment-speed baseline using training-set historical speeds in spatial cell and hour buckets, with cell-only and global fallbacks. Uses 0.01-degree cells and a 0.5\,m/s minimum speed clamp. \\
+        Route-sum & \texttt{models/run\_route\_sum.py} & Graph-native route aggregation. ETA is the sum of edge length divided by train-split historical mean edge speed along \texttt{vehicle\_route\_left}, with static/global speed fallback for unobserved edges. \\
+        DeepTTE & \texttt{models/run\_deeptte.py} & Local Porto-T reimplementation with coordinate sequence, cumulative distance, taxi/hour/day embeddings, GeoConv, LSTM, attention, and MLP head. Trained for up to 100 epochs, batch 256, Adam lr $10^{-3}$, weight decay $10^{-4}$, cosine schedule, patience 10, and Huber loss on train-normalized seconds. \\
+        MetaTTE & \texttt{models/run\_metatte.py} & Porto-only MetaTTE-GRU inner-model reimplementation. Uses taxi/hour/day embeddings, GRU hidden size 64, residual head widths 1024--512--256--64, batch 32, Adam lr $10^{-3}$, weight decay $10^{-4}$, cosine schedule, patience 10, and Huber loss on train-normalized seconds. \\
+        WDR & \texttt{models/run\_wdr.py} & Porto-T wide/deep/recurrent model with categorical wide terms, dense embeddings and MLP, and a two-layer GRU over resampled polyline features. Trained for up to 100 epochs, batch 256, Adam lr $10^{-3}$, patience 10. \\
+        STNN & \texttt{models/run\_stnn.py} & Porto-T grid-cell sequence model with 16-dimensional cell embeddings, hour/day embeddings, two-layer GRU hidden size 64, dropout 0.1, and 128--64 MLP head. Trained for up to 100 epochs, batch 256, Adam lr $10^{-3}$, patience 10. \\
+        DCRNN & \texttt{models/run\_dcrnn.py} & Graph-native adaptation over the road-edge line graph. It forecasts next-step road-edge average speed from dynamic road-edge features using a DCRNN window of 12 snapshots, hidden size 32, one recurrent layer, diffusion order 2, batch 4, Adam lr $10^{-3}$, and patience 5; ETA is then computed through route-sum conversion. \\
+        \bottomrule
+    \end{tabular}}%
+\end{table}
 
 The Porto baseline comparison is a cross-representation comparison. Porto-T and Porto-G originate from the same raw Porto taxi dataset, but they are not exact trip-identical test populations. Captions and discussion in Chapter~\ref{sec5} label the input format explicitly to avoid treating the comparison as paired trip-identical evaluation.
 
