@@ -30,9 +30,9 @@ As discussed in Sect.~\ref{sec2}, headline numbers from related systems are not 
 
 The conclusion is deliberately modest. Trajectory-native models remain strong when raw GPS traces are the primary available signal. DSTRA-GNN contributes a complementary route-aware graph setting that reaches the same accuracy band while enabling direct analysis of route, dynamic, and temporal components.
 
-\section{Fairness and Observability}
+\section{Observability, Privacy, and Distributional Considerations}
 
-Although SUMO is simulation-based, route-aware ETA and dispatch decisions can have distributional effects across a network. Better calibrated ETA estimates can support mobility reliability, but the present evaluation measures prediction accuracy rather than downstream emissions, accessibility, or equity outcomes. A natural extension is to report per-zone error breakdowns to check that gains are not concentrated in already-well-served areas. Porto-G lacks zone labels and would need an auxiliary geographic partition for this analysis.
+Although SUMO is simulation-based, route-aware ETA and dispatch decisions can still have uneven effects across a network. Better calibrated ETA estimates can support mobility reliability, but the present evaluation measures prediction accuracy rather than downstream emissions, accessibility, or distributional outcomes. A natural extension is to report per-zone error breakdowns to check that gains are not concentrated in already-well-served areas. Porto-G lacks zone labels and would need an auxiliary geographic partition for this analysis.
 
 Several of the dynamic features used here, including \texttt{vehicles\_on\_road\_count}, interaction edges, and per-vehicle positions, presuppose a sensing capability such as GPS-equipped fleets or roadside infrastructure reporting vehicle counts and positions in near real time. SUMO provides this observability by construction. A real deployment would need to justify the same level of observation on privacy and data-governance grounds. Porto-G, being derived from individual taxi GPS traces, illustrates the kind of data such a deployment would require.
 

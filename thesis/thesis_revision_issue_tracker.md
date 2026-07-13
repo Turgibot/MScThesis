@@ -741,7 +741,7 @@ Use explicit interval notation or exact timestamp boundaries and state:
 - Appendix C.
 - Baseline implementation notes.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
