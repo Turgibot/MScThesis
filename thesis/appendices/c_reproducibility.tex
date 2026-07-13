@@ -190,13 +190,17 @@ To reproduce the main experimental path:
 \begin{enumerate}
     \item Obtain SUMO and Porto-G from the public dataset artifacts~\cite{tordjman2026sumokaggle,tordjman2026portokaggle}.
     \item Obtain the source Porto taxi trajectories for Porto-T construction~\cite{moreira2013porto}.
-    \item Use the dataset-generation and conversion tooling for graph construction if regenerating the datasets~\cite{sumo_data_generator}.
+    \item Use the companion dataset-generation repository to regenerate graph data when needed, including the Porto-G conversion pipeline and duration-matching procedure described in Appendix~\ref{app:porto_conversion}.
     \item Apply the chronological splits listed in Table~\ref{tab:app-repro-splits}.
     \item Construct graph windows with $H=30$ and stride 1, discarding split-boundary windows.
-    \item Train DSTRA-GNN variants with the hyperparameters in Table~\ref{tab:app-repro-hparams}.
+    \item Train DSTRA-GNN variants A1--A6 using seeds 42, 43, and 44 and the hyperparameters in Table~\ref{tab:app-repro-hparams}.
     \item Select checkpoints using validation MAE only.
-    \item Report final MAE, RMSE, and MAPE on the held-out test split.
+    \item Run the companion evaluation scripts to produce held-out test MAE, RMSE, and MAPE.
+    \item Store per-run outputs, including model checkpoints, prediction files, and metric summaries such as \texttt{metrics.json} or \texttt{metrics\_full.json}.
+    \item Aggregate the per-seed results into the reported mean and standard deviation tables.
     \item Keep Porto-G and Porto-T comparisons labeled by representation.
 \end{enumerate}
+
+Environment setup follows the installation instructions in the companion repositories and is not duplicated here.
 
 The companion model and dataset-generation repositories provide the DSTRA-GNN implementation, Porto-G conversion pipeline, training scripts, retrained baselines, and result-generation utilities used for this thesis, and serve as the executable reproducibility artifacts.
