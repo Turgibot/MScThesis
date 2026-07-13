@@ -970,7 +970,7 @@ Avoid a blanket claim that temporal context alone improves every setting.
 - Chapter 6.
 - Chapter 7.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
