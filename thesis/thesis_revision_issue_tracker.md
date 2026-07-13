@@ -1016,7 +1016,7 @@ Do not interpret the small numerical advantage over DeepTTE as decisive.
 - Chapter 6.
 - Chapter 7.
 
-- [ ] Resolved
+- [x] Resolved
 
 ---
 
