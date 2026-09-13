@@ -1,32 +1,33 @@
 % TikZ: Temporal GRU detail (edge-level sequences)
-\tikzset{blk/.style={draw, rounded corners=2pt, thick, align=center, inner sep=4pt, fill=black!3},
- mod/.style={blk, fill=blue!6}, note/.style={font=\footnotesize, align=left}}
+\tikzset{blk/.style={draw, rounded corners=2pt, line width=0.6pt, align=center, inner sep=4pt, fill=black!2},
+ mod/.style={blk, fill=blue!7}, output/.style={blk, fill=orange!12},
+ note/.style={font=\scriptsize, align=center},
+ flow/.style={-{Latex[length=2.2mm]}, thick, blue!65!black}}
 
-\begin{tikzpicture}[>=Latex, node distance=6mm]
-% Input sequences per static edge
-\node[blk, minimum width=30mm] (e1) {$x_{e_1}^{0..H-2}$};
-\node[blk, below=of e1, minimum width=30mm] (e2) {$x_{e_2}^{0..H-2}$};
-\node[blk, below=of e2, minimum width=30mm] (e3) {$x_{e_3}^{0..H-2}$};
-\node[note, right=2mm of e1] {edge features over time};
+\begin{tikzpicture}[font=\footnotesize\sffamily, >=Latex, node distance=7mm]
+\node[blk, minimum width=38mm] (xin)
+  {road-state history\\$\mathbf{X}^{\mathrm{road}}\in\mathbb{R}^{R\times(H-1)\times4}$};
+\node[mod, right=10mm of xin, minimum width=31mm] (proj)
+  {linear input\\$4\rightarrow128$};
+\node[blk, right=10mm of proj, minimum width=34mm] (seq)
+  {projected seq.\\$\mathbb{R}^{R\times(H-1)\times128}$};
+\node[mod, right=10mm of seq, minimum width=31mm] (gru)
+  {GRU\\hidden $128$};
+\node[mod, right=10mm of gru, minimum width=34mm] (last)
+  {final state\\+ LayerNorm\\$\mathbb{R}^{R\times128}$};
+\node[mod, below=9mm of last, minimum width=31mm] (outp)
+  {linear output\\$128\rightarrow128$};
+\node[output, left=10mm of outp, minimum width=31mm] (pool)
+  {mean over $R$\\$\mathbf{c}_t\in\mathbb{R}^{128}$};
+\node[blk, left=10mm of pool, minimum width=31mm] (broadcast)
+  {broadcast\\$\mathbb{R}^{B_t\times128}$};
 
-% Input projection
-\node[mod, right=18mm of e2, minimum width=36mm] (proj) {Input projection};
-\draw[->] (e1) -- (proj);
-\draw[->] (e2) -- (proj);
-\draw[->] (e3) -- (proj);
-
-% GRU cell
-\node[mod, right=18mm of proj, minimum width=40mm] (gru) {GRU \newline (hidden edge dim)};
-\draw[->] (proj) -- (gru);
-
-% Take final hidden state
-\node[mod, right=18mm of gru, minimum width=40mm] (last) {Final hidden state \newline + LayerNorm};
-\node[mod, below=of last, minimum width=40mm] (outp) {Output proj (to edge dim)};
-\draw[->] (gru) -- (last);
-\draw[->] (last) -- (outp);
-
-% Edge-context pooling
-\node[blk, right=18mm of outp, minimum width=36mm] (pool) {Mean over edges \newline Graph context};
-\draw[->] (outp) -- (pool);
+\draw[flow] (xin) -- (proj);
+\draw[flow] (proj) -- (seq);
+\draw[flow] (seq) -- (gru);
+\draw[flow] (gru) -- (last);
+\draw[flow] (last) -- (outp);
+\draw[flow] (outp) -- (pool);
+\draw[flow] (pool) -- (broadcast);
 
 \end{tikzpicture}

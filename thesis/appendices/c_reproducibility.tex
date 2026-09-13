@@ -13,7 +13,7 @@ The work uses the following public artifacts:
     \item \textbf{Evaluation environment}: TrafficLab contains the testing environment used for model validation workflows~\cite{trafficlab}.
 \end{itemize}
 
-The accepted NiDS paper describes the dataset generation and conversion workflow in more detail~\cite{tordjman2026nids}. The SNCS article describes the DSTRA-GNN model and the reported experimental campaign~\cite{tordjman2026sncs}.
+The accepted NiDS paper describes the dataset generation and conversion workflow in more detail~\cite{tordjman2026nids}. The model code and evaluation scripts listed below are the authoritative executable record for the experimental campaign reported in this thesis.
 
 \section{Dataset Views}
 
@@ -32,7 +32,7 @@ All reported results use chronological splits.
 
 \begin{table}[t]
     \centering
-    \caption{Train, validation, and test splits used in the thesis. Porto dates are inclusive UTC trip-start calendar dates; 2014-04-02--2014-04-30 is unused under the MetaTTE protocol.}
+    \caption{Train, validation, and test splits used in the thesis. Porto dates are inclusive UTC trip-start calendar dates. The period 2014-04-02--2014-04-30 is unused under the MetaTTE protocol.}
     \label{tab:app-repro-splits}
     {\footnotesize\setlength{\tabcolsep}{5pt}%
     \begin{tabular}{@{}llll@{}}
@@ -46,23 +46,23 @@ All reported results use chronological splits.
     \end{tabular}}%
 \end{table}
 
-For graph datasets, windows are not allowed to cross split boundaries. The first $H-1$ snapshots of each split are discarded when constructing graph windows so that the temporal context of a validation or test prediction does not include training snapshots.
+For graph datasets, a split boundary is the chronological cut between consecutive train, validation, and test partitions. Windows are not allowed to cross these cuts. The first $H-1$ snapshots of each split are discarded when constructing graph windows so that the temporal context of a validation or test prediction does not include snapshots from the previous partition.
 
 \section{Filtering and Evaluation Populations}
 
-The Porto protocol follows the duration and distance filtering described in Chapter~\ref{sec3}. Porto-T and Porto-G are evaluated in the shared protocol range:
+Porto-T preprocessing removes incomplete trips, invalid or empty polylines, and trajectories with fewer than two GPS points. It then retains trips with total duration in $[315,945]$ seconds, GPS-polyline distance in $[1{,}760,7{,}320]$ meters, and maximum consecutive-point displacement no greater than approximately $833.33$ meters. The displacement threshold corresponds to $200$ km/h over the documented 15-second sampling interval. Porto-T and Porto-G are therefore evaluated in the shared duration range
 \begin{equation}
     y \in [315,945] \text{ seconds}.
 \end{equation}
-Porto-G is additionally duration-matched to Porto-T after conversion to reduce skew introduced by route-matching failures. The matching is a split-wise stratified downsampling procedure with seed 42, using same-split Porto-T total trip durations as the reference and retaining the fixed matched corpus for all graph experiments.
+Porto-G is additionally duration-matched to Porto-T after conversion to reduce skew introduced by route-matching failures. The matching is a split-wise stratified downsampling procedure with seed 42, using same-split Porto-T total trip durations as the reference. The buckets are $[315,450)$, $[450,600)$, $[600,750)$, and $[750,945]$ seconds. Matching removes trips only and never duplicates them. The fixed matched corpus is retained for all graph experiments.
 
 SUMO is reported in two views:
 \begin{itemize}
-    \item \textbf{Protocol range}: trip-start predictions restricted to the shared $[315,945]$ second range.
-    \item \textbf{p95-filtered population}: retained SUMO trips whose completed trip-start duration is at most the 2,587 second p95 cutoff computed from the generated SUMO trip-duration distribution.
+    \item \textbf{Protocol range}: first evaluable predictions for eligible vehicles restricted to the shared $[315,945]$ second completed-duration range.
+    \item \textbf{p95-filtered population}: retained SUMO trips whose completed total duration is at most the 2,587 second p95 cutoff computed from the generated SUMO trip-duration distribution.
 \end{itemize}
 
-The protocol-range view supports comparison with Porto. The p95-filtered view reports performance on a broader retained simulation population after removing the rare extreme-duration simulator tail.
+The protocol-range view supports comparison with Porto. The p95-filtered view reports performance on a broader retained simulation population after removing the rare extreme-duration simulator tail. Both filters use completed trip duration, which is a label-derived quantity. They define offline evaluation populations and are not information available to the model when it produces an ETA.
 
 \section{Training Hyperparameters}
 
@@ -97,7 +97,7 @@ The DSTRA-GNN training configuration is shared across SUMO and Porto-G unless ot
     \end{tabular}}%
 \end{table}
 
-Validation is used only for early stopping and checkpoint selection. All headline metrics are computed on the held-out test split after selecting the checkpoint with the lowest validation MAE for the corresponding seed.
+Validation is used only for early stopping and checkpoint selection. The selected checkpoint has the lowest seconds-space MAE over all eligible labeled vehicle-snapshot rows in the validation graph windows for that seed. After selection, full evaluation runs over the held-out test loader without a window cap. The shared-range headline values retain the first valid chronological prediction for each eligible vehicle.
 
 \section{Target Transformation and Metrics}
 
@@ -111,7 +111,7 @@ followed by training-set standardization:
 \end{equation}
 The parameters $\mu$ and $\sigma$ are computed on the training split only. The training loss is computed in this normalized log space. Model outputs are transformed back to seconds before reporting metrics.
 
-The reported metrics are MAE, RMSE, and MAPE. MAE and RMSE are reported in seconds. MAPE is computed directly from stored predictions and ground-truth labels after converting predictions back to seconds.
+The reported metrics are MAE, RMSE, and MAPE. MAE and RMSE are reported in seconds. MAPE is computed directly from stored predictions and ground-truth labels after converting predictions back to seconds, using $\max(|y_i|,1\,\mathrm{s})$ in the denominator. Inverse-transformed predictions are clipped to zero before metric calculation.
 
 \section{Model Configuration}
 
@@ -129,6 +129,7 @@ The full DSTRA-GNN model uses:
     \item a six-expert sparse Mixture-of-Experts head with Top-$k=2$ routing.
 \end{itemize}
 
+The hidden widths above are a shared default used for all reported graph variants on both datasets; they are not the result of a per-dataset hidden-size search.
 The six-expert setting is used as one shared default across SUMO and Porto-G. It is not separately tuned per dataset.
 For the reported MoE configuration, router temperature is 1.2, training-time logit noise has std 0.15, Top-$k$ uses $k=2$ with renormalized selected weights, load-balancing weight is 0.05, and KL-to-uniform router regularization weight is 0.002.
 Empty \texttt{vehicle\_route\_left} lists are encoded as the zero route vector.
@@ -162,7 +163,7 @@ For SUMO p95 baseline reporting, classical and route-sum baselines are evaluated
         \toprule
         \textbf{Baseline} & \textbf{Script} & \textbf{Implementation details} \\
         \midrule
-        AVG & \texttt{models/run\_avg.py} & Historical OD-grid and hour lookup with OD-hour, OD-only, and global fallbacks. Porto uses 0.01-degree OD cells and 24 time slots; SUMO uses 1000\,m OD cells. \\
+        AVG & \texttt{models/run\_avg.py} & Historical OD-grid and hour lookup with OD-hour, OD-only, and global fallbacks. Porto uses 0.01-degree OD cells and 24 time slots. SUMO uses 1000\,m OD cells. \\
         LR & \texttt{models/run\_lr.py} & Scikit-learn linear regression on standardized geometry and temporal features: OD distance, path distance, tortuosity, bearing, hour, day-of-week, weekend/holiday flags, and log OD distance. Target is seconds, without log transformation. \\
         GBM & \texttt{models/run\_gbm.py} & LightGBM regression with MAE objective, 1000 estimators, learning rate 0.05, 63 leaves, subsample/column-sample 0.8, L1/L2 regularization 0.1, and 50-round validation early stopping. \\
         TEMP & \texttt{models/run\_temp.py} & Porto-T segment-speed baseline using training-set historical speeds in spatial cell and hour buckets, with cell-only and global fallbacks. Uses 0.01-degree cells and a 0.5\,m/s minimum speed clamp. \\
@@ -171,7 +172,7 @@ For SUMO p95 baseline reporting, classical and route-sum baselines are evaluated
         MetaTTE & \texttt{models/run\_metatte.py} & Porto-only MetaTTE-GRU inner-model reimplementation. Uses taxi/hour/day embeddings, GRU hidden size 64, residual head widths 1024--512--256--64, batch 32, Adam lr $10^{-3}$, weight decay $10^{-4}$, cosine schedule, patience 10, and Huber loss on train-normalized seconds. \\
         WDR & \texttt{models/run\_wdr.py} & Porto-T wide/deep/recurrent model with categorical wide terms, dense embeddings and MLP, and a two-layer GRU over resampled polyline features. Trained for up to 100 epochs, batch 256, Adam lr $10^{-3}$, patience 10. \\
         STNN & \texttt{models/run\_stnn.py} & Porto-T grid-cell sequence model with 16-dimensional cell embeddings, hour/day embeddings, two-layer GRU hidden size 64, dropout 0.1, and 128--64 MLP head. Trained for up to 100 epochs, batch 256, Adam lr $10^{-3}$, patience 10. \\
-        DCRNN & \texttt{models/run\_dcrnn.py} & Graph-native adaptation over the road-edge line graph. It forecasts next-step road-edge average speed from dynamic road-edge features using a DCRNN window of 12 snapshots, hidden size 32, one recurrent layer, diffusion order 2, batch 4, Adam lr $10^{-3}$, and patience 5; ETA is then computed through route-sum conversion. \\
+        DCRNN & \texttt{models/run\_dcrnn.py} & Graph-native adaptation over the road-edge line graph. It forecasts next-step road-edge average speed from dynamic road-edge features using a DCRNN window of 12 snapshots, hidden size 32, one recurrent layer, diffusion order 2, batch 4, Adam lr $10^{-3}$, and patience 5. ETA is then computed through route-sum conversion. \\
         \bottomrule
     \end{tabular}}%
 \end{table}
@@ -190,7 +191,7 @@ To reproduce the main experimental path:
 \begin{enumerate}
     \item Obtain SUMO and Porto-G from the public dataset artifacts~\cite{tordjman2026sumokaggle,tordjman2026portokaggle}.
     \item Obtain the source Porto taxi trajectories for Porto-T construction~\cite{moreira2013porto}.
-    \item Use the companion dataset-generation repository to regenerate graph data when needed, including the Porto-G conversion pipeline and duration-matching procedure described in Appendix~\ref{app:porto_conversion}.
+    \item Use the companion dataset-generation repository to regenerate graph data when needed, including the Porto-G conversion pipeline and duration-matching procedure described in Sect.~\ref{sec:porto-conversion}.
     \item Apply the chronological splits listed in Table~\ref{tab:app-repro-splits}.
     \item Construct graph windows with $H=30$ and stride 1, discarding split-boundary windows.
     \item Train DSTRA-GNN variants A1--A6 using seeds 42, 43, and 44 and the hyperparameters in Table~\ref{tab:app-repro-hparams}.

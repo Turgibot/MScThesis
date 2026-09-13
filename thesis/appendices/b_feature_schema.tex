@@ -5,35 +5,33 @@ This appendix summarizes the graph feature schema used by SUMO and Porto-G. The 
 
 All features are computed from information available at the prediction snapshot. Future arrival time is used only as the supervised label. Future speed, future congestion, and future route changes are not used as input features.
 
-\section{Model-Facing Tensor Schema}
+\section{Input Tensor Schema}
 
-Table~\ref{tab:app-model-tensor-schema} summarizes the tensors actually consumed by DSTRA-GNN. All rows apply to both SUMO and Porto-G; rows marked as conditional are present only when the corresponding model branch is enabled. Let $N_j$ be the number of active junction nodes in the final snapshot, $N_v$ the number of active vehicles, $N_e$ the number of active road edges in the final snapshot, and $H$ the graph-window length.
+Table~\ref{tab:app-model-tensor-schema} summarizes the tensors actually consumed by DSTRA-GNN. All rows apply to both SUMO and Porto-G. Rows marked as conditional are present only when the corresponding model component is enabled. Let $N_j$ be the number of active junction nodes in the final snapshot, $N_v$ the number of active vehicles, $N_e$ the number of active road edges in the final snapshot, and $H$ the graph-window length.
 
 \begin{table}[p]
     \centering
-    \caption{Model-facing tensor schema used by DSTRA-GNN.}
+    \caption{Input tensor schema used by DSTRA-GNN.}
     \label{tab:app-model-tensor-schema}
     {\scriptsize\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.12}%
     \begin{tabular}{@{}p{2.8cm}p{2.8cm}p{5.0cm}p{3.1cm}@{}}
         \toprule
         \textbf{Tensor} & \textbf{Type / shape} & \textbf{Normalization / default} & \textbf{Consumed by} \\
         \midrule
-        Junction features & Float tensor $(N_j,d_j)$; $d_j=10$ in SUMO, $d_j=6$ in Porto-G & Coordinates min--max normalized; degree normalized by maximum degree; type and zone one-hot; Porto-G has no zone columns & Junction projection and heterogeneous GATv2 encoder \\
-        Vehicle features & Float tensor $(N_v,d_v)$; $d_v=22$ in SUMO, $d_v=18$ in Porto-G & Speed normalized by network max speed; acceleration divided by 10; coordinates min--max normalized; route length left normalized within snapshot; demand z-scored from training statistics; occupancy capped by the training 99th percentile; missing values default to zero & Vehicle projection, heterogeneous GATv2 encoder, fusion input \\
-        Road relation indices & Long tensor $(2,N_e)$ & Directed source and destination junction indices for active road edges & Road relation in heterogeneous GATv2 encoder \\
+        Junction features & Float tensor $(N_j,d_j)$, with $d_j=10$ in SUMO and $d_j=6$ in Porto-G & Coordinates min--max normalized. Degree normalized by maximum degree. Type and zone one-hot. Porto-G has no zone columns & Node input and shared GATv2 encoder \\
+        Vehicle features & Float tensor $(N_v,d_v)$, with $d_v=22$ in SUMO and $d_v=18$ in Porto-G & Speed normalized by network max speed. Acceleration divided by 10. Coordinates min--max normalized. Route length left normalized within snapshot. Demand z-scored from training statistics. Occupancy capped by the training 99th percentile. Missing values default to zero & Node input, shared GATv2 encoder, fusion input \\
+        Combined edge indices & Long tensor $(2,N_{\mathrm{all}})$ & Directed source and destination indices. Edge-type codes distinguish road, J2V, V2J, and VV edges for construction and ablation filtering & Shared GATv2 encoder \\
         Road edge attributes & Float tensor $(N_e,7)$ & Static channels: length, speed limit, lane count. Dynamic channels: average speed, density, demand, occupancy. Dynamic channels default to zero when unobserved & Road-edge-aware GATv2 convolutions \\
-        J2V relation indices & Long tensor $(2,N_{j2v})$; conditional on dynamic edges & Built from dynamic edges with relation code 1; no edge-attribute tensor & Dynamic GATv2 relation \\
-        V2J relation indices & Long tensor $(2,N_{v2j})$; conditional on dynamic edges & Built from dynamic edges with relation code 2; no edge-attribute tensor & Dynamic GATv2 relation \\
-        VV relation indices & Long tensor $(2,N_{vv})$; conditional on dynamic edges & Built from dynamic edges with relation code 3; no edge-attribute tensor & Dynamic GATv2 relation \\
-        Route suffix indices & List of $N_v$ integer lists; conditional on route encoder & Road-edge IDs are mapped to vocabulary indices; empty route lists produce the zero route vector & Route embedding and mean-pooling route encoder \\
-        Temporal road features & Float tensor $(N_e,H-1,4)$; conditional on temporal branch & Uses only dynamic road-edge channels: average speed, density, demand, occupancy, with the same normalization as road-edge dynamic features; missing observations default to zero & Transformer or GRU temporal aggregator \\
-        ETA labels & Float tensor $(N_v)$ & ETA in seconds; missing labels stored as NaN & Supervised target before log transformation \\
+        Dynamic-edge attributes & Float tensor $(N_{j2v}+N_{v2j}+N_{vv},7)$, conditional on dynamic edges & Seven-dimensional zero rows. Relation semantics remain in the separate edge-type code & Shared edge-aware GATv2 encoder \\
+        Route suffix indices & List of $N_v$ integer lists, conditional on route encoder & Road-edge IDs are mapped to vocabulary indices. Empty route lists produce the zero route vector & Route embedding and mean-pooling route encoder \\
+        Temporal road features & Float tensor $(N_e,H-1,4)$, conditional on temporal component & Uses only dynamic road-edge channels: average speed, density, demand, and occupancy, with the same normalization as road-edge dynamic features. Missing observations default to zero & Transformer or GRU temporal aggregator \\
+        ETA labels & Float tensor $(N_v)$ & ETA in seconds. Missing labels stored as NaN & Supervised target before log transformation \\
         Label mask & Boolean tensor $(N_v)$ & True when the ETA label is present and passes any evaluation filter & Loss and metric masking \\
         \bottomrule
     \end{tabular}}%
 \end{table}
 
-In the implementation these tensors are stored under standard PyTorch Geometric node, edge-index, edge-attribute, route, temporal-feature, label, and mask fields. Dynamic traversal and interaction relations are encoded structurally by their heterogeneous relation type. Their stored \texttt{from}, \texttt{to}, and \texttt{edge\_type} fields are used only to construct relation-specific edge-index tensors. Unlike persistent road edges, these relations do not carry edge attributes.
+In the implementation these tensors are stored under standard PyTorch Geometric node, edge-index, edge-attribute, route, temporal-feature, label, and mask fields. The model receives one combined edge-index tensor. Dynamic traversal and interaction edges retain an \texttt{edge\_type} code for construction and ablation filtering and receive zero-valued attribute rows of the same width as road-edge attributes. The shared GATv2 convolution does not use the type code as a learned relation embedding.
 
 \section{Node Types}
 
@@ -145,7 +143,7 @@ Route awareness is represented by the field \texttt{vehicle\_route\_left}. For e
 
 This sequence is not a scalar summary. It is passed to the route encoder, where each edge ID is embedded into a 64-dimensional vector and mean-pooled to produce a fixed-size route representation. The route vocabulary size is equal to the number of road edges: 1,294 in SUMO and 79,160 in Porto-G.
 
-In SUMO, the route is computed from the simulated trip plan. In Porto-G, the route is reconstructed from the observed Porto taxi trajectory through the matching process described in Appendix~\ref{app:route-matching}. These routes have different provenance, but they share the same model-facing representation.
+In SUMO, the route is computed from the simulated trip plan. In Porto-G, the route is reconstructed from the observed Porto taxi trajectory through the matching process described in Appendix~\ref{app:route-matching}. These routes have different provenance, but they share the same representation when provided to the model.
 
 \section{Labels}
 

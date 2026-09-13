@@ -1,0 +1,38 @@
+% TikZ: Internal structure of one MoE expert
+\tikzset{box/.style={draw, rounded corners=2pt, line width=0.6pt, align=center, inner sep=4pt, fill=black!2},
+ op/.style={box, fill=blue!7}, add/.style={box, fill=green!8},
+ expertout/.style={box, fill=purple!9},
+ flow/.style={-{Latex[length=2.2mm]}, thick, blue!65!black},
+ skip/.style={-{Latex[length=2mm]}, dashed, line width=0.7pt, gray!75!black}}
+
+\begin{tikzpicture}[font=\footnotesize\sffamily, >=Latex]
+\node[box, minimum width=28mm] (inp) at (0,0)
+  {selected expert input\\$\mathbf{u}_i\in\mathbb{R}^{192}$};
+\node[op, minimum width=26mm] (fc1) at (3.2,0)
+  {linear\\$192\rightarrow192$};
+\node[op, minimum width=18mm] (gelu1) at (5.6,0)
+  {GELU};
+\node[op, minimum width=21mm] (drop1) at (7.8,0)
+  {Dropout};
+\node[op, minimum width=26mm] (fc2) at (10.6,0)
+  {linear\\$192\rightarrow192$};
+\node[op, minimum width=18mm] (gelu2) at (13.0,0)
+  {GELU};
+\node[op, minimum width=21mm] (drop2) at (15.2,0)
+  {Dropout};
+\node[add, minimum width=22mm] (res) at (17.8,0)
+  {residual\\add};
+\node[expertout, minimum width=27mm] (eta) at (20.7,0)
+  {expert scalar\\$f_m(\mathbf{u}_i)\in\mathbb{R}$};
+
+\draw[flow] (inp) -- (fc1);
+\draw[flow] (fc1) -- (gelu1);
+\draw[flow] (gelu1) -- (drop1);
+\draw[flow] (drop1) -- (fc2);
+\draw[flow] (fc2) -- (gelu2);
+\draw[flow] (gelu2) -- (drop2);
+\draw[flow] (drop2) -- (res);
+\draw[flow] (res) -- (eta);
+\draw[skip] (inp.north) .. controls +(6.5,1.0) and +(-6.5,1.0) ..
+  node[above, font=\scriptsize] {skip path} (res.north);
+\end{tikzpicture}

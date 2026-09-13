@@ -1,0 +1,40 @@
+% Simplified conceptual flow through one GRU step.
+\begin{tikzpicture}[
+  font=\sffamily,
+  input/.style={draw, rounded corners=2pt, fill=green!10, minimum width=30mm,
+                minimum height=10mm, align=center},
+  gate/.style={draw, rounded corners=2pt, fill=blue!9, minimum width=27mm,
+               minimum height=11mm, align=center},
+  state/.style={draw, rounded corners=2pt, fill=orange!13, minimum width=29mm,
+                minimum height=11mm, align=center},
+  combine/.style={draw, rounded corners=2pt, fill=purple!8, minimum width=45mm,
+                  minimum height=14mm, align=center},
+  flow/.style={-{Stealth[length=3mm,width=2.2mm]}, line width=0.8pt,
+               blue!70!black}
+]
+
+% Inputs.
+\node[input] (prev) at (0,1.25) {previous hidden state\\$\mathbf{h}_{t-1}$};
+\node[input] (current) at (0,-1.25) {current observation\\$\mathbf{x}_t$};
+\node[gate, minimum width=31mm] (joint) at (4.0,0)
+  {use both inputs\\$\mathbf{x}_t$ and $\mathbf{h}_{t-1}$};
+
+% Gate and state calculations.
+\node[gate] (reset) at (7.8,1.35) {reset gate\\$\mathbf{r}_t$};
+\node[gate] (update) at (7.8,-1.35) {update gate\\$\mathbf{z}_t$};
+\node[state] (candidate) at (11.5,1.35) {candidate state\\$\widetilde{\mathbf{h}}_t$};
+\node[combine] (combine) at (15.9,0)
+  {weighted combination\\of $\mathbf{h}_{t-1}$ and $\widetilde{\mathbf{h}}_t$\\controlled by $\mathbf{z}_t$};
+\node[state] (new) at (20.7,0) {new hidden state\\$\mathbf{h}_t$};
+
+% Clean left-to-right information flow.
+\draw[flow] (prev.east) -- (joint.north west);
+\draw[flow] (current.east) -- (joint.south west);
+\draw[flow] (joint.east) -- ++(0.45,0) |- (reset.west);
+\draw[flow] (joint.east) -- ++(0.45,0) |- (update.west);
+\draw[flow] (reset.east) -- (candidate.west);
+\draw[flow] (candidate.east) -- (combine.north west);
+\draw[flow] (update.east) -- (combine.south west);
+\draw[flow] (combine.east) -- (new.west);
+
+\end{tikzpicture}

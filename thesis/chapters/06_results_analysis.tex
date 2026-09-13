@@ -6,7 +6,7 @@ This chapter interprets the results from Chapter~\ref{sec5}. The goal is to conn
 
 The ablation study shows that explicit route features are the largest non-temporal contributor within the tested graph variants. This pattern appears in both SUMO and Porto-G, even though the two datasets obtain routes differently. SUMO uses planned simulation routes, while Porto-G uses map-matched driven paths from observed taxi traces.
 
-The important commonality is the model-facing representation, not identical route provenance. In SUMO, the remaining route is produced by the simulation and dataset-generation process from the planned trip route. In Porto-G, it is reconstructed offline by converting the recorded GPS trajectory to a road-network path. Both pipelines then store the same conceptual field, \texttt{vehicle\_route\_left}: the ordered suffix of road-edge IDs remaining from the current snapshot to the destination. DSTRA-GNN consumes this stored field in the same way in both domains and does not compute SUMO routes or perform Porto map matching during model inference.
+The important commonality is the representation provided to the model, not identical route provenance. In SUMO, the remaining route is produced by the simulation and dataset-generation process from the planned trip route. In Porto-G, it is reconstructed offline by converting the recorded GPS trajectory to a road-network path. Both pipelines then store the same conceptual field, \texttt{vehicle\_route\_left}: the ordered suffix of road-edge IDs remaining from the current snapshot to the destination. DSTRA-GNN consumes this stored field in the same way in both domains and does not compute SUMO routes or perform Porto map matching during model inference.
 
 The result should be interpreted carefully. The ablation grid tests route features when added to the dynamic graph family, not every possible route-only configuration. Within that tested family, the gains support the value of exposing remaining path structure rather than forcing the model to infer it indirectly from position, destination, or local traffic alone.
 
@@ -14,7 +14,7 @@ Conceptually, this means ETA is not only a question of where the vehicle is now.
 
 \section{Dynamic Edges}
 
-Dynamic edges help less than route features, but they are not redundant. Their effect is stronger in SUMO than in Porto-G, which is consistent with the difference in observed vehicle density. SUMO contains a much denser simulated traffic mix, while Porto-G observes one taxi fleet and therefore misses many real vehicle interactions. This should be read as an interpretation rather than a density-controlled causal result; testing that mechanism directly would require controlled subsampling or additional real-world datasets at different fleet densities.
+Dynamic edges help less than route features, but they are not redundant. Their effect is stronger in SUMO than in Porto-G, which is consistent with the difference in observed vehicle density. SUMO contains a much denser simulated traffic mix, while Porto-G observes one taxi fleet and therefore misses many real vehicle interactions. This should be read as an interpretation rather than a density-controlled causal result. Testing that mechanism directly would require controlled subsampling or additional real-world datasets at different fleet densities.
 
 This makes dynamic graph modeling partly an observability problem. If only a small fraction of vehicles are observed, many interaction edges are absent. If a dense connected-fleet or infrastructure sensor system is available, the same representation can carry richer local traffic context. The architecture is flexible, but the useful signal depends on the sensing regime.
 
@@ -26,7 +26,7 @@ A snapshot tells the model what the road network looks like now. A short history
 
 \section{Positioning Against the Literature}
 
-As discussed in Sect.~\ref{sec2}, headline numbers from related systems are not directly comparable across cities, label definitions, and time horizons. The thesis therefore uses a controlled Porto comparison with aligned calendar splits, duration range, and metrics. This comparison is still cross-representation: Porto-T is a trajectory dataset, while Porto-G is a duration-matched graph-converted population derived from the same public source.
+As discussed in Sect.~\ref{sec2}, headline numbers from related systems are not directly comparable across cities, label definitions, and time horizons. The thesis therefore uses two controlled baseline comparisons. The SUMO comparison in Sect.~\ref{sec5:sumo-baselines} evaluates methods derived from the same simulation, with AVG, LR, and GBM consuming an extracted trip table rather than the graph tensors. The Porto comparison in Sect.~\ref{sec5:baselines} is the literature-facing test: aligned calendar splits, duration range, and metrics, still cross-representation because Porto-T is a trajectory dataset while Porto-G is a duration-matched graph-converted population derived from the same public source.
 
 The conclusion is deliberately modest. Trajectory-native models remain strong when raw GPS traces are the primary available signal. DSTRA-GNN contributes a complementary route-aware graph setting that reaches the same accuracy band while enabling direct analysis of route, dynamic, and temporal components.
 

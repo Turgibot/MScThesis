@@ -1,0 +1,36 @@
+% Conceptual GRU processing of one persistent road edge, followed by graph pooling.
+\begin{tikzpicture}[
+  font=\sffamily,
+  obs/.style={draw, rounded corners=2pt, fill=green!10, minimum width=21mm,
+              minimum height=10mm, align=center},
+  gru/.style={draw, rounded corners=2pt, fill=blue!9, minimum width=18mm,
+              minimum height=11mm, align=center},
+  rep/.style={draw, rounded corners=2pt, fill=orange!13, minimum width=27mm,
+              minimum height=11mm, align=center},
+  pool/.style={draw, rounded corners=2pt, fill=purple!8, minimum width=31mm,
+               minimum height=12mm, align=center},
+  flow/.style={-{Latex[length=2mm]}, thick, blue!65!black}
+]
+\node[obs] (x1) at (0,1.1) {$\mathbf{x}_{e,t-3}$\\\scriptsize earlier road state};
+\node[gru] (g1) at (2.7,1.1) {GRU};
+\node[obs] (x2) at (5.4,1.1) {$\mathbf{x}_{e,t-2}$\\\scriptsize intermediate state};
+\node[gru] (g2) at (8.1,1.1) {GRU};
+\node[obs] (x3) at (10.8,1.1) {$\mathbf{x}_{e,t-1}$\\\scriptsize latest road state};
+\node[gru] (g3) at (13.5,1.1) {GRU};
+\node[rep] (qe) at (13.5,-0.75) {edge-history vector\\$\mathbf{q}_e$};
+
+\draw[flow] (x1) -- (g1);
+\draw[flow] (g1) -- node[below=2pt, fill=white, inner sep=1pt, font=\scriptsize] {$\mathbf{h}_{t-3}$} (x2);
+\draw[flow] (x2) -- (g2);
+\draw[flow] (g2) -- node[below=2pt, fill=white, inner sep=1pt, font=\scriptsize] {$\mathbf{h}_{t-2}$} (x3);
+\draw[flow] (x3) -- (g3);
+\draw[flow] (g3) -- (qe);
+
+\node[font=\small\bfseries] at (6.7,2.15)
+  {Ordered observations for one persistent road edge $e$};
+\node[rep] (others) at (7.2,-2.35) {other road-edge\\history vectors};
+\node[pool] (pool) at (11.8,-2.85)
+  {mean over road edges\\graph-level context $\mathbf{c}_t$};
+\draw[flow] (qe.south) -- ++(0,-0.45) -| (pool.north);
+\draw[flow] (others.east) -- (pool.west);
+\end{tikzpicture}

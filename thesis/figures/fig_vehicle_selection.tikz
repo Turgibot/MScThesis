@@ -1,0 +1,21 @@
+% TikZ: Vehicle selection
+\tikzset{blk/.style={draw, rounded corners=2pt, line width=0.6pt, align=center, inner sep=5pt, fill=black!2},
+ op/.style={blk, fill=blue!7},
+ note/.style={font=\scriptsize, align=center},
+ flow/.style={-{Latex[length=2.2mm]}, thick, blue!65!black}}
+
+\begin{tikzpicture}[font=\footnotesize\sffamily, >=Latex, node distance=10mm]
+\node[blk, minimum width=38mm] (h)
+  {all node embeddings\\$\mathbf{H}_t\in\mathbb{R}^{N_t\times128}$};
+\node[blk, below=8mm of h, minimum width=38mm] (idx)
+  {vehicle-node indices\\$V_t^v,\ |V_t^v|=B_t$};
+\node[op, right=14mm of h, minimum width=30mm] (gather)
+  {row gather\\no parameters};
+\node[blk, right=14mm of gather, minimum width=38mm] (z)
+  {target vehicle embeddings\\$\mathbf{Z}^{v}_t\in\mathbb{R}^{B_t\times128}$};
+
+\draw[flow] (h) -- (gather);
+\draw[flow] (idx.east) -| (gather.south);
+\draw[flow] (gather) -- (z);
+
+\end{tikzpicture}

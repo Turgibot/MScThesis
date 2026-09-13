@@ -1,27 +1,62 @@
-% TikZ: Graph Encoder (GATv2 with edge features)
-\tikzset{blk/.style={draw, rounded corners=2pt, thick, align=center, inner sep=5pt, fill=black!3},
- op/.style={blk, fill=blue!6}, note/.style={font=\footnotesize, align=left}}
+% TikZ: Graph Encoder (GATv2 with edge features, residuals, GELU, LayerNorm)
+\tikzset{
+ blk/.style={draw, rounded corners=2pt, line width=0.7pt, align=center, inner sep=4pt, fill=black!2},
+ op/.style={blk, fill=blue!7},
+ post/.style={blk, fill=green!8},
+ note/.style={font=\scriptsize, align=center},
+ flow/.style={-{Latex[length=2.8mm,width=2.0mm]}, line width=1.0pt, blue!65!black}
+}
 
-\begin{tikzpicture}[>=Latex, node distance=8mm]
-% Input features
-\node[blk, minimum width=35mm] (nodes) {Node features \\ $h_v \in \mathbb{R}^d$};
-\node[blk, below=of nodes, minimum width=35mm] (edges) {Edge features \\ $e_{uv} \in \mathbb{R}^{d_e}$};
+\begin{tikzpicture}[font=\footnotesize\sffamily, >=Latex]
 
-% GATv2 layers
-\node[op, right=12mm of nodes, minimum width=40mm] (gat1) {GATv2 Layer 1 \\ attention + aggregation};
-\node[op, right=12mm of gat1, minimum width=40mm] (gat2) {GATv2 Layer 2 \\ attention + aggregation};
+% Layer 1 row
+\node[note] at (-1.1,1.25) {\textbf{Layer 1}};
+\node[blk, minimum width=24mm] (h0) at (0,0)
+  {$\mathbf{H}^{(0)}$\\$\mathbb{R}^{N_t\times128}$};
+\node[blk, minimum width=28mm] (e1) at (0,-1.25)
+  {$E_t:\mathbb{N}^{2\times M_t}$\\$A_t:\mathbb{R}^{M_t\times7}$};
+\node[op, minimum width=29mm] (gat1) at (3.2,0)
+  {GATv2\\Layer 1};
+\node[post, minimum width=24mm] (add1) at (6.3,0)
+  {Add\\$\mathbf{H}^{(0)}$};
+\node[post, minimum width=20mm] (gelu1) at (8.8,0)
+  {GELU};
+\node[post, minimum width=24mm] (ln1) at (11.2,0)
+  {LayerNorm\\Dropout};
+\node[blk, minimum width=24mm] (h1) at (14.0,0)
+  {$\mathbf{H}^{(1)}$\\$\mathbb{R}^{N_t\times128}$};
 
-% Output
-\node[blk, right=12mm of gat2, minimum width=35mm] (out) {Node embeddings \\ $h_v' \in \mathbb{R}^d$};
+\draw[flow] (h0) -- (gat1);
+\draw[flow] (e1.east) -- ++(0.45,0) |- (gat1.south);
+\draw[flow] (gat1) -- (add1);
+\draw[flow] (add1) -- (gelu1);
+\draw[flow] (gelu1) -- (ln1);
+\draw[flow] (ln1) -- (h1);
 
-% Connections
-\draw[->] (nodes) -- (gat1);
-\draw[->] (edges) -- (gat1);
-\draw[->] (gat1) -- (gat2);
-\draw[->] (gat2) -- (out);
+% Layer 2 row
+\node[note] at (-1.1,-2.35) {\textbf{Layer 2}};
+\node[blk, minimum width=24mm] (h1in) at (0,-3.6)
+  {$\mathbf{H}^{(1)}$\\$\mathbb{R}^{N_t\times128}$};
+\node[blk, minimum width=28mm] (e2) at (0,-4.85)
+  {same\\$E_t,\ A_t$};
+\node[op, minimum width=29mm] (gat2) at (3.2,-3.6)
+  {GATv2\\Layer 2};
+\node[post, minimum width=24mm] (add2) at (6.3,-3.6)
+  {Add\\$\mathbf{H}^{(1)}$};
+\node[post, minimum width=20mm] (gelu2) at (8.8,-3.6)
+  {GELU};
+\node[post, minimum width=24mm] (ln2) at (11.2,-3.6)
+  {LayerNorm\\Dropout};
+\node[blk, minimum width=24mm] (h2) at (14.0,-3.6)
+  {$\mathbf{H}_{t}$\\$\mathbb{R}^{N_t\times128}$};
 
-% Labels
-\node[note, below=2mm of edges] {static graph features};
-\node[note, below=2mm of out] {encoded representations};
+\draw[flow] (h1in) -- (gat2);
+\draw[flow] (e2.east) -- ++(0.45,0) |- (gat2.south);
+\draw[flow] (gat2) -- (add2);
+\draw[flow] (add2) -- (gelu2);
+\draw[flow] (gelu2) -- (ln2);
+\draw[flow] (ln2) -- (h2);
+
+\node[note] at (7.0,-5.55) {The same edge structure is reused in both rows; only node vectors are updated.};
 
 \end{tikzpicture}

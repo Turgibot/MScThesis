@@ -8,7 +8,7 @@ The second contribution is DSTRA-GNN, the graph-native ETA model developed to ev
 
 The empirical results support the value of the shared representation and its main modeling ingredients within the evaluated ablation ladder. Across six variants, route awareness provides the clearest large gains relative to seed variability, and GRU-based temporal context provides its clearest gains when added to the route-aware dynamic configuration. Under the shared protocol range, the full model reduces MAE from 93.81\,s to 68.05\,s on Porto-G and from 80.55\,s to 54.75\,s on SUMO. On the broader p95-filtered SUMO population, it remains the strongest evaluated variant at 72.44\,s MAE and outperforms the applicable AVG, LR, GBM, Route-sum, and DCRNN baselines. In the non-paired cross-representation Porto comparison, DSTRA-GNN falls in the same accuracy band as trajectory-native deep baselines such as DeepTTE and MetaTTE, while using a duration-matched graph-native representation with explicit remaining-route state.
 
-\section{Key Takeaways}
+\section{Key Takeaways and Future Work}
 
 First, explicit route encoding substantially improves the evaluated graph models. Across both SUMO and Porto-G, performance improves when the model receives the remaining route rather than relying only on current position, destination-related features, or local graph state.
 

@@ -1,0 +1,91 @@
+% Pedagogical end-to-end running example for Chapter 3.
+% Three independent input branches converge only after their representations
+% have been formed, keeping the diagram readable at thesis text width.
+\begin{tikzpicture}[
+  font=\sffamily,
+  junc/.style={draw, rectangle, fill=black!8, minimum size=6mm, inner sep=1pt},
+  veh/.style={draw, circle, fill=green!22, minimum size=7mm, inner sep=1pt},
+  input/.style={draw, rounded corners=2pt, fill=black!2, minimum width=42mm,
+                minimum height=16mm, align=center},
+  encoder/.style={draw, rounded corners=2pt, fill=blue!7, minimum width=35mm,
+                  minimum height=11mm, align=center},
+  rep/.style={draw, rounded corners=2pt, fill=orange!12, minimum width=27mm,
+              minimum height=10mm, align=center},
+  output/.style={draw, rounded corners=2pt, fill=purple!9, minimum width=31mm,
+                 minimum height=11mm, align=center},
+  road/.style={-{Latex[length=2mm]}, thick},
+  trav/.style={-{Latex[length=2mm]}, thick, dashed, orange!85!black},
+  inter/.style={-{Latex[length=2mm]}, thick, dotted, red!75!black},
+  flow/.style={-{Latex[length=2.2mm]}, thick, blue!65!black}
+]
+
+% ---------------------------------------------------------------------------
+% Graph input branch.
+% ---------------------------------------------------------------------------
+\node[font=\small\bfseries] (gtitle) at (2.1,5.15) {Final graph snapshot $G_t$};
+\node[junc] (A)  at (0.25,4.35) {$A$};
+\node[veh]  (vs) at (1.05,4.35) {$v^\star$};
+\node[veh]  (v2) at (1.90,4.35) {$v_2$};
+\node[junc] (B)  at (2.75,4.35) {$B$};
+\node[junc] (C)  at (3.55,4.35) {$C$};
+\node[junc] (D)  at (4.35,4.35) {$D$};
+\draw[trav]  (A) -- (vs);
+\draw[inter] (vs) -- (v2);
+\draw[trav]  (v2) -- (B);
+\draw[road, blue!65!black] (B) -- (C);
+\draw[road, blue!65!black] (C) -- (D);
+\begin{scope}[on background layer]
+  \node[input, fit=(gtitle)(A)(D), inner sep=3mm] (gin) {};
+\end{scope}
+
+\node[encoder] (genc) at (2.30,2.55) {Graph encoder\\[-1mm]\footnotesize final snapshot};
+\node[rep] (grep) at (2.30,1.15)
+  {$\mathbf{h}^{\mathrm{graph}}_{v^\star}\in\mathbb{R}^{128}$};
+\draw[flow] (gin.south) -- (genc.north);
+\draw[flow] (genc) -- (grep);
+
+% ---------------------------------------------------------------------------
+% Route input branch.
+% ---------------------------------------------------------------------------
+\node[input] (rin) at (7.35,4.55)
+  {\textbf{Remaining route}\\[1mm]$R_{v^\star}(t)=[e_{BC},e_{CD}]$};
+\node[encoder] (renc) at (7.35,2.55)
+  {Route encoder\\[-1mm]\footnotesize embedding + mean pooling};
+\node[rep] (rrep) at (7.35,1.15)
+  {$\mathbf{q}_{v^\star}\in\mathbb{R}^{64}$};
+\draw[flow] (rin) -- (renc);
+\draw[flow] (renc) -- (rrep);
+
+% ---------------------------------------------------------------------------
+% Temporal input branch.
+% ---------------------------------------------------------------------------
+\node[input] (tin) at (12.45,4.55)
+  {\textbf{Observed road history}\\[-0.5mm]
+   \footnotesize preceding $H{-}1$ snapshots\\[-0.5mm]
+   \scriptsize $e_{BC}$: speed $\downarrow$, occupancy $\uparrow$};
+\node[encoder] (tenc) at (12.45,2.55)
+  {Temporal GRU\\[-1mm]\footnotesize per-edge history + pooling};
+\node[rep] (trep) at (12.45,1.15)
+  {$\mathbf{c}_t\in\mathbb{R}^{128}$};
+\draw[flow] (tin) -- (tenc);
+\draw[flow] (tenc) -- (trep);
+
+% ---------------------------------------------------------------------------
+% Convergence and prediction.
+% ---------------------------------------------------------------------------
+\node[output] (fusion) at (7.35,-0.45)
+  {Fusion MLP\\[-0.5mm]$320\rightarrow192$};
+\node[output] (moe) at (11.05,-0.45)
+  {Top-$2$ MoE\\[-0.5mm]\footnotesize normalized output};
+\node[output] (eta) at (14.75,-0.45)
+  {Inverse transform\\[-0.5mm]ETA in seconds};
+
+\draw[flow] (grep.south) -- ++(0,-0.25)
+  -| ($(fusion.north)+(-0.75,0)$);
+\draw[flow] (rrep.south) -- (fusion.north);
+\draw[flow] (trep.south) -- ++(0,-0.25)
+  -| ($(fusion.north)+(0.75,0)$);
+\draw[flow] (fusion) -- (moe);
+\draw[flow] (moe) -- (eta);
+
+\end{tikzpicture}

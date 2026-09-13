@@ -1,0 +1,32 @@
+% Conceptual message passing and attention around one target node.
+\begin{tikzpicture}[
+  font=\sffamily,
+  node/.style={circle, draw, minimum size=9mm, inner sep=1pt, fill=blue!8},
+  target/.style={circle, draw, very thick, minimum size=11mm, fill=orange!18},
+  msg/.style={-{Latex[length=2mm]}, blue!65!black},
+  flow/.style={-{Latex[length=2mm]}, thick, blue!65!black},
+  box/.style={draw, rounded corners=2pt, fill=black!2, minimum width=44mm,
+              minimum height=14mm, align=center}
+]
+\node[target] (v) at (3.2,0) {$v$};
+\node[node] (u1) at (0.5,1.7) {$u_1$};
+\node[node] (u2) at (0.2,0) {$u_2$};
+\node[node] (u3) at (0.5,-1.7) {$u_3$};
+\draw[msg, line width=1.7pt] (u1) -- node[above, sloped, font=\scriptsize] {$\alpha_{u_1v}$} (v);
+\draw[msg, line width=0.6pt] (u2) -- node[above, font=\scriptsize] {$\alpha_{u_2v}$} (v);
+\draw[msg, line width=1.1pt] (u3) -- node[below, sloped, font=\scriptsize] {$\alpha_{u_3v}$} (v);
+\node[font=\small\bfseries] at (1.7,2.55) {Incoming graph messages};
+\node[font=\scriptsize, align=center] at (1.7,-2.55)
+  {line width illustrates unequal\\learned attention weights};
+
+\node[box] (agg) at (7.0,0.8)
+  {Weighted aggregation\\$\sum_{u\in\mathcal{N}(v)}\alpha_{uv}\mathbf{W}\mathbf{h}_u$};
+\node[box, fill=green!8] (upd) at (7.0,-1.2)
+  {Node update\\own state + connected-node context};
+\node[target] (vp) at (11.0,-0.2) {$v'$};
+\draw[flow] (v) -- (agg.west);
+\draw[flow] (agg) -- (upd);
+\draw[flow] (upd.east) -- (vp);
+\node[font=\small\bfseries, align=center, text width=38mm] at (11.0,1.45)
+  {Updated representation\\of the same node $v$};
+\end{tikzpicture}

@@ -1,13 +1,39 @@
 \chapter{Methodology}\label{sec3}
 
 \section{Overview}\label{sec:methodology-overview}
-This chapter is organized around three methodological blocks: the route-aware graph representation, the datasets and temporal windows used to instantiate it, and the DSTRA-GNN model with its training objective and prediction task. The expanded treatment here makes explicit the design choices that were necessarily compressed in the SNCS paper~\cite{tordjman2026sncs}.
+This chapter defines the methodological core of the thesis. It first formalizes the ETA prediction problem, then specifies the dynamic traffic graph representation used as the model input, and finally describes DSTRA-GNN and its training objective. Dataset construction, dataset relationships, temporal window construction, and evaluation populations are presented together in Chapter~\ref{sec4}, so the methodological definitions here can focus on the common representation consumed by the model.
 
-The starting point is the dataset gap identified in Chapter~\ref{sec2}. A route-aware ETA model needs road topology, vehicle state, route context, temporal snapshots, and ETA labels. No single public traffic dataset conveniently exposes all of these ingredients. A model trained only on simulated traffic cannot demonstrate that its representation transfers beyond its own generative assumptions. At the same time, a real-world trajectory dataset alone cannot provide fully observed route plans and dense traffic state by construction. The thesis therefore uses two complementary graph domains.
+The central idea is to make ETA prediction vehicle-centered while still exposing the road network around each vehicle. A snapshot contains static junction and road structure, dynamic vehicle nodes, directed traversal and interaction edges, and a remaining-route sequence for every active vehicle. A temporal input window then lets the model combine the final graph snapshot with recent road-state evolution. After these components have been defined, \Cref{sec:running-example} follows one schematic vehicle through the complete methodology from graph construction to a seconds-space ETA prediction.
 
-The first domain is a simulation-derived dataset built with SUMO~\cite{SUMO2018}. It provides exact topology, vehicle identities, routes, positions, and labels, which makes it the primary controlled testbed for model development and ablation. The second domain is Porto-G, a graph conversion of the public Porto taxi trajectory dataset~\cite{moreira2013porto}. Porto supplies real trips and allows comparison with trajectory-native baselines, but it requires route reconstruction and graph conversion before it can support the same model interface. From the same raw Porto source, we also define Porto-T, a filtered trip-level trajectory dataset used for trajectory-native baseline evaluation.
+\section{Problem Statement}\label{sec:problem-statement}
+ETA prediction estimates the remaining travel time of a vehicle at a given observation time. In trip-start evaluation, the observation time is the departure time and the target is the full trip duration. In en-route evaluation, the target is the remaining duration from the current position to the destination. Both settings depend on the same underlying quantity, but they differ in the information available at prediction time.
 
-This division of labor is intentional. SUMO supports clean, fully observed route-aware graph learning. Porto-G tests whether the same representation remains useful under real trajectory noise, map-matching uncertainty, and sparse taxi coverage. With SUMO and Porto-G sharing one graph schema, DSTRA-GNN can be trained on both domains without architectural changes.
+Evaluation results are sensitive to the dataset, duration range, split definition, sampling interval, route availability, and whether one prediction or repeated en-route predictions are retained per trip. For this reason, the thesis defines the graph prediction unit here and gives the full split, filtering, checkpoint-selection, and metric protocol in Sect.~\ref{sec:eval-protocol}. Metrics are reported in seconds after inverse transformation, with mean absolute error (MAE) and root mean squared error (RMSE) as primary measures and mean absolute percentage error (MAPE) as supporting context.
+
+Given an observed window of dynamic traffic graphs
+\begin{equation}
+    \mathcal{G}_{t-H+1:t}=\{G_{\tau}\}_{\tau=t-H+1}^{t},
+\end{equation}
+the goal is to predict the remaining travel time of every vehicle in the final snapshot $G_t$. Each graph contains the static road topology, the vehicles present at that time, their observed features, and the directed traversal and interaction relations defined in \Cref{sec:dynamic-graph}. The model also receives \texttt{vehicle\_route\_left}$_t$, which contains each final-snapshot vehicle's remaining route and excludes its current road edge.
+
+Let $V_t^v$ denote the vehicles present in $G_t$. The model produces one normalized log-space output for each of these vehicles:
+\begin{equation}
+    f_{\theta}\!\left(
+        \mathcal{G}_{t-H+1:t},
+        \texttt{vehicle\_route\_left}_t
+    \right)
+    = \widehat{\mathbf{z}}_t
+    \in \mathbb{R}^{|V_t^v|}.
+\end{equation}
+For vehicle $i\in V_t^v$, the corresponding ETA in seconds is obtained by reversing the training-target log transformation and standardization of Eqs.~\eqref{eq:log-target}--\eqref{eq:log-target-z} in \Cref{sec:loss}:
+\begin{equation}
+    \widehat y^{\mathrm{sec}}_t[i]
+    = \exp\!\left(\mu+\sigma\widehat z_t[i]\right)-1,
+    \label{eq:eta-seconds-inverse}
+\end{equation}
+where $\mu$ and $\sigma$ are computed from the training targets.
+
+The formulation is vehicle-centered. Vehicles in the same final snapshot share graph-level context, while their graph-node and remaining-route representations individualize their predictions. It also keeps observations separate from labels. The target $y^{\mathrm{sec}}_t[i]$ is the realized remaining travel time after snapshot $t$. This future value is available when constructing supervised labels, but it is not part of the model input and is unknown when an ETA is requested.
 
 \section{Dynamic Traffic Graph Representation}\label{sec:dynamic-graph}
 We represent the transportation system at snapshot time $t$ as a directed multi-relational graph
@@ -27,6 +53,8 @@ where:
     \item $W_t^{(\rho)} \in \mathbb{R}_{\ge 0}^{|V_t|\times |V_t|}$ is the optional weighted adjacency for relation $\rho$ (e.g., distance-based interaction weights).
 \end{itemize}
 
+The corresponding junction, vehicle, edge, and route features are introduced in the remainder of this section. Appendix~\ref{app:feature-schema} gives the complete feature lists, tensor shapes, and normalization.
+
 The representation separates persistent infrastructure from transient traffic state. Junction nodes and road edges describe the stable transportation network. Vehicle nodes appear only while the corresponding vehicle is active. Traversal and interaction edges are recomputed at every snapshot, allowing the graph to reflect changing local traffic conditions. This is the main reason a graph representation is useful here: it lets the model combine road topology with a changing set of vehicles and interactions. Fig.~\ref{fig:dyn-graph} illustrates the directed road, traversal, and interaction relations in one snapshot.
 
 \begin{figure}[t]
@@ -35,20 +63,11 @@ The representation separates persistent infrastructure from transient traffic st
     \caption{Dynamic, multi-relational traffic graph at snapshot $t$. Junction nodes $V^j$ (black squares) connect via static directed road edges (solid). Vehicle nodes $V_t^v$ (green circles) on an occupied segment form a position-ordered chain: the source junction connects to the first vehicle, consecutive vehicles connect by interaction edges (red dotted), and the last vehicle connects to the destination junction. Traversal edges are orange dashed.}\label{fig:dyn-graph}
 \end{figure}
 
-% Compact components figure: encoder, route encoder, router/MoE
-\begin{figure}[t]
-    \centering
-    \subfloat[Graph encoder (last snapshot)]{\resizebox{0.85\columnwidth}{!}{\input{figures/fig_encoder.tikz}}}\\[2mm]
-    \subfloat[Route encoder (vehicle intent)]{\resizebox{0.85\columnwidth}{!}{\input{figures/fig_route_encoder.tikz}}}\\[2mm]
-    \subfloat[Router and Mixture-of-Experts]{\resizebox{0.85\columnwidth}{!}{\input{figures/fig_router_moe.tikz}}}
-    \caption{Key components: (a) two-layer GATv2 with edge features. (b) route intent via edge-ID embeddings over the dataset-specific road-edge vocabulary and mean pooling. (c) sparse Top-$k=2$ routing over six experts with load balancing.}\label{fig:components}
-\end{figure}
-
 We define three relation types:
 \begin{enumerate}
     \item \textbf{Road edges ($\rho=\text{road}$):} For adjacent junctions $(u,v)$ with legal direction $u\!\to\!v$, we add $(u,v)\in E_t^{(\text{road})}$, encoding static road topology.
     \item \textbf{Traversal edges ($\rho=\text{trav}$):} For each occupied segment $(a,b)$, order the vehicles currently on it by position from $a$ to $b$ as $v_{(1)}^t,\dots,v_{(n)}^t$. Edges follow the segment's legal travel direction: we add only $(a, v_{(1)}^t)$ and $(v_{(n)}^t, b)$, linking the segment's upstream and downstream junctions to its head and tail vehicle. Interior vehicles $v_{(2)}^t,\dots,v_{(n-1)}^t$ receive no direct junction edge.
-    \item \textbf{Interaction edges ($\rho=\text{inter}$):} Consecutive vehicles on the same segment are chained in the legal travel direction: we add $(v_{(k)}^t, v_{(k+1)}^t)$ for $k=1,\dots,n-1$. The implemented encoder treats this as an unweighted heterogeneous relation; spacing information is available indirectly through the connected vehicle states and their positions on the road segment. A segment with a single vehicle ($n{=}1$) has no interaction edges, and that vehicle is both head and tail.
+    \item \textbf{Interaction edges ($\rho=\text{inter}$):} Consecutive vehicles on the same segment are chained in the legal travel direction: we add $(v_{(k)}^t, v_{(k+1)}^t)$ for $k=1,\dots,n-1$. The relation is recorded by an edge-type code, while the edge-attribute row supplied to the encoder is the zero vector. Spacing information remains available indirectly through the connected vehicle states and their positions on the road segment. A segment with a single vehicle ($n{=}1$) has no interaction edges, and that vehicle is both head and tail.
 \end{enumerate}
 
 The three edge types serve different roles. Road edges preserve physical connectivity. Traversal edges attach moving vehicles to the static network without connecting every vehicle directly to every nearby junction. Interaction edges expose local spacing along a road segment, which is a compact proxy for immediate vehicle-to-vehicle traffic conditions. This keeps the graph sparse while still allowing information to flow between road structure and vehicle state.
@@ -59,13 +78,13 @@ Static road edges (type 1) already exist in the topology and require no construc
 This construction avoids a dense fully connected local graph. A dense construction would increase computational cost and might blur the physical ordering of vehicles on the road. The ordered chain is a simpler assumption: nearby vehicles on the same segment are most likely to affect each other first, and the head and tail positions are enough to attach the chain to the road segment endpoints. The representation is therefore both transportation-aware and computationally tractable.
 
 \subsection{Node and Edge Features}
-Each node and edge type is reduced to a compact engineered feature vector for the encoder, listed in Table~\ref{tab:node-edge-features}. SUMO includes a zone one-hot ($n_{\mathrm{zone}}{=}4$). Porto-G has no zone annotations, so it omits it. The complete raw dataset schema, from which these features are engineered, is released with the SUMO~\cite{tordjman2026sumokaggle} and Porto-G~\cite{tordjman2026portokaggle} datasets on Kaggle.
+Each node and edge type is reduced to a compact engineered feature vector for the encoder, listed in Table~\ref{tab:node-edge-features}. SUMO includes a zone one-hot ($n_{\mathrm{zone}}{=}4$). Porto-G has no zone annotations, so it omits it. The complete raw dataset schema, from which these features are engineered, is released with the SUMO~\cite{tordjman2026sumokaggle} and Porto-G~\cite{tordjman2026portokaggle} datasets on Kaggle. Appendix~\ref{app:feature-schema} specifies the full junction, vehicle, road-edge, dynamic-edge, and route fields used by the model, including tensor shapes and normalization.
 
 The feature design follows two principles. First, each feature must be available at prediction time. Second, features should describe the current transportation state rather than encode the target directly. Route length left and current-edge occupancy are allowed because they describe the current trip and current traffic state. Future arrival time, realized remaining delay, and future routing decisions are not used.
 
 \begin{table}[t]
     \centering
-    \caption{Node and edge features used by the graph encoder, with feature-vector dimension per dataset.}\label{tab:node-edge-features}
+    \caption{Node and edge features used by the graph encoder, with feature-vector dimension per dataset. The complete schema, including route fields and normalization, is given in Appendix~\ref{app:feature-schema}.}\label{tab:node-edge-features}
     \begin{tabular}{@{}lp{6cm}cc@{}}
         \toprule
         \textbf{Type} & \textbf{Features} & \textbf{SUMO} & \textbf{Porto-G} \\
@@ -77,127 +96,25 @@ The feature design follows two principles. First, each feature must be available
     \end{tabular}
 \end{table}
 
-The 7-dimensional edge feature vector in Table~\ref{tab:node-edge-features} applies only to persistent road edges. Dynamic traversal and interaction edges are stored with \texttt{from}, \texttt{to}, and \texttt{edge\_type} fields. During loading, \texttt{from} and \texttt{to} are converted into source and destination node indices, while \texttt{edge\_type} determines the heterogeneous relation: junction-to-vehicle, vehicle-to-junction, or vehicle-to-vehicle. These dynamic edges carry no additional edge-attribute vector and are not zero-padded to the road-edge feature dimension. Their type is represented structurally by the heterogeneous relation itself.
+The seven named features in Table~\ref{tab:node-edge-features} carry physical meaning only for persistent road edges. Dynamic traversal and interaction edges are stored with \texttt{from}, \texttt{to}, and \texttt{edge\_type} fields. During conversion, \texttt{from} and \texttt{to} become source and destination node indices, the type code records junction-to-vehicle, vehicle-to-junction, or vehicle-to-vehicle semantics, and a seven-dimensional zero row is supplied so that all active edges can enter the same edge-aware GATv2 operation. The type code is used to include or exclude dynamic edges in the ablations. The current shared convolution does not consume it as a learned relation embedding.
 
 \subsection{Route Intent}
-In addition to graph-based relations, each vehicle node carries a feature called \texttt{vehicle\_route\_left}: the ordered sequence of edge IDs remaining along its route, from the vehicle's current edge (exclusive) to its destination. The source of this route differs by dataset. In SUMO, we compute a single shortest path at trip start over $E^{\mathrm{road}}$ using fixed, pre-traffic edge costs and record its ordered edge-ID list. In Porto-G, the ordered route is obtained offline by converting the recorded GPS trajectory through the map-matching procedure described in Sect.~\ref{sec:porto-conversion}. Once the route is available in either domain, each snapshot uses the same representation: at snapshot $t$, we locate the vehicle's current edge within this list and take the suffix following it, which shrinks monotonically as the vehicle progresses. The sequence is summarized by the Route Encoder, shown in Fig.~\ref{fig:components}b (edge-ID embedding with mean pooling), and concatenated into the fused vehicle representation. No other route-derived input is used.
+In addition to graph-based relations, each vehicle node carries an ordered sequence of edge IDs remaining along its route, from the vehicle's current edge (exclusive) to its destination. This feature is stored as \texttt{vehicle\_route\_left}; Appendix~\ref{app:feature-schema} specifies the route suffix and related vehicle fields. Its source differs by dataset. In SUMO, we compute a single shortest path at trip start over $E^{\mathrm{road}}$ using fixed, pre-traffic edge costs and record its ordered edge-ID list. In Porto-G, the ordered route is obtained offline by converting the recorded GPS trajectory through the map-matching procedure described in Sect.~\ref{sec:porto-conversion}. Once the route is available in either domain, each snapshot uses the same representation. At snapshot $t$, we locate the vehicle's current edge within this list and take the suffix following it, which shrinks monotonically as the vehicle progresses. The sequence is summarized by the Route Encoder, shown in Fig.~\ref{fig:route-encoder-structure}, and concatenated into the fused vehicle representation. No other route-derived input is used.
 
 This route suffix is the explicit route-awareness signal. It tells the model which road segments remain relevant to the vehicle, rather than requiring the model to infer the future path only from current position, destination, or historical averages. This is especially important when two vehicles are close in space but will soon diverge. Nearby traffic may be irrelevant if it lies off the remaining route, while a more distant downstream segment may matter if it will be reached later in the trip.
 
-\section{Dataset Construction, Validation, and Windowing}\label{sec:porto-conversion}
+\section{DSTRA-GNN Model}\label{sec:dstra-model}
 
-\subsection{Dataset Sources and Conversion}
-
-\subsubsection{Simulated Traffic Dataset Generation}
-The SUMO dataset is built from a synthetic road network rather than an imported city map: a layout designed to resemble a real city, combining two dense urban grids, a suburban ring, and a faster connector zone, visible in Fig.~\ref{fig:rush-hour-intro}. The dataset is referred to as \emph{3-Zone} because route origins and destinations are sampled from the three demand zones: the two urban grids and the suburban ring. The fourth zone is a highway/connector road category used for through-travel between demand zones, but it is not used as a source or destination region for generated trips. It is generated using a friendly desktop tool we developed for this purpose, built around SUMO and TraCI~\cite{SUMO2018,sumo_data_generator}, which makes it straightforward to configure simulation behavior, validate zone and landmark layout, and optionally inject random untracked trips as robustness noise. Although its road network is considerably smaller than Porto-G's, the simulation produces much denser traffic, with far more vehicles active per snapshot, as Table~\ref{tab:dataset-stats} shows.
-
-The reason for spending effort on a simulated dataset is not that simulation is more realistic than real traffic. It is that simulation provides complete observability. Every vehicle has a known route, position, speed, departure time, and arrival time. Every road segment can be sampled consistently. This makes it possible to evaluate graph structure, route awareness, and temporal context through controlled ablations. In a public real-world dataset, these ingredients are usually incomplete or noisy.
-
-\begin{figure}[t]
+\begin{figure}[H]
     \centering
-    \includegraphics[width=0.80\textwidth]{figures/rush_hour.png}
-    \caption{Afternoon rush-hour snapshot spanning the network. Static junction nodes (light blue) and static road edges (gray) form the backbone. Dynamic vehicle nodes (green) and dynamic edges (orange arrows) reveal congestion corridors and high-flow funnels.}\label{fig:rush-hour-intro}
+    \resizebox{0.88\textwidth}{!}{\input{figures/fig_temporal_moe_eta.tikz}}
+    \caption{DSTRA-GNN architecture. The final graph snapshot $G_t$ is processed by the shared Graph Encoder, while the preceding $H{-}1$ road-edge histories are processed by the temporal module. Prediction is made for vehicles in the final snapshot $t^*{=}t$. In the full variant, a Route Encoder summarizes each vehicle's remaining path before Fusion and a Top-$k$ MoE head produces per-vehicle ETA.}\label{fig:temporal-moe-eta}
 \end{figure}
-
-After generation, we define a p95-filtered SUMO corpus using completed trip-start durations. The cutoff, 2{,}587\,s (43.1\,min), is the 95th percentile of the generated SUMO trip-duration distribution and is shown as the dashed vertical line in Fig.~\ref{fig:sumo-trip-dist}. The p95 view retains trips whose completed trip-start duration is at most this cutoff and removes the rare simulator tail above it. This is a retrospective evaluation-population definition, not an online deployable filtering rule. We report SUMO in two complementary views: the shared $[315,945]$\,s protocol range used for direct comparison with Porto-G, and this broader p95-filtered population used to characterize performance on most retained SUMO trips.
-
-\subsubsection{Porto-T: Baseline Trajectory Dataset}
-We construct Porto-T by filtering the raw Porto taxi dataset~\cite{moreira2013porto}, which spans the complete range of trip durations and distances with no filtering applied, through the following rules:
-\begin{enumerate}
-    \item \textbf{Rule 1 (duration/distance):} total duration in $[315,945]$\,s and total distance in $[1{,}760,7{,}320]$\,m.
-    \item \textbf{Rule 2 (minimum points):} at least two GPS points.
-    \item \textbf{Rule 3 (positive travel time):} total travel time strictly positive.
-    \item \textbf{Rule 4 (plausible GPS jumps):} no inter-point jump implying a speed above 200\,km/h.
-\end{enumerate}
-Rules 1--3 are adapted from Table III of the MetaTTE Porto protocol~\cite{wang2022metatte}, so that Porto-T supports a direct comparison of performance against MetaTTE's reported baselines. Rule 4 is our own addition, outside that protocol. Without it, trips with corrupted or sensor-glitch GPS traces remain in the data with no physically valid path for a model to learn from, so we remove them. Rule 4 alone rejects 12,659 of the 900,963 trips otherwise passing Rules 1--3 (1.4\%). The result, Porto-T, is the trip-level dataset used to evaluate trajectory-native baselines, defined in Sect.~\ref{sec:baselines}. We split it into train/validation/test using the same MetaTTE calendar date ranges used throughout this thesis, given in Sect.~\ref{sec:porto-dataset}.
-
-Porto was chosen because it is public, large, year-long, and already established in ETA research. This makes it useful not only as a source of real trajectories, but also as a bridge to earlier trajectory-native models. By retaining a Porto-T view alongside Porto-G, the thesis can compare graph-native and trajectory-native representations while keeping the raw source dataset aligned.
-
-\subsubsection{Trajectory to Routes Conversion}
-Converting a Porto-T trajectory into the graph representation begins by matching its raw GPS polyline to a route over the road network. We perform this conversion with the same desktop tool used to generate the SUMO dataset~\cite{sumo_data_generator}. Because the full Porto-G road network is far larger than any single trip's footprint, we limit the match search for a polyline $P=(p_1,\ldots,p_m)$ to a subnetwork rather than the full city graph: we build a bounding box $B$ around $P$ and compute only over $N_{\mathrm{bb}}=(V_{\mathrm{bb}},E_{\mathrm{bb}})$, the subgraph of road edges intersecting $B$ together with their endpoint junctions. A \emph{scoring pass}, applied to every segment of the polyline as described in Algorithm~\ref{alg:route-edge-weights}, assigns every edge in $E_{\mathrm{bb}}$ a coarse tier: edges whose heading differs from the segment heading by more than $\pi/9$ are discarded, and the rest are ranked by a weighted combination of heading gap and distance from the segment's endpoints to the edge. The top-$k$ ranked edges per segment become primary candidates (tier 1), the next $j$ become secondary (tier 10), and edges never selected by any segment keep tier 1000. A \emph{routing pass}, described in Algorithm~\ref{alg:route-astar}, then finds the best matching route by running A* search once from each of the $k$ primary candidate edges of the first segment, with edge cost weighted by tier and the Euclidean distance to the trip's endpoint as the heuristic, stopping as soon as any run reaches a primary candidate of the last segment. The cheapest of these runs is the matched route, and GPS samples are projected onto it to fix each vehicle's position at every snapshot. Fig.~\ref{fig:route-matching} shows the bounding box and the resulting matched route for a sample trip.
-
-The conversion algorithm is not the central contribution of the thesis, but it is necessary for reproducibility and for understanding what Porto-G represents. The goal is not to infer the route a navigation app would have recommended before departure. Instead, the goal is to reconstruct a plausible road-network path corresponding to the observed taxi trajectory, then express that path as a remaining-route sequence over graph edges. The accepted NiDS paper provides the fuller dataset-generation and validation treatment~\cite{tordjman2026nids}.
-
-The two-pass structure is used because raw GPS traces are noisy and the Porto road network is large. The scoring pass reduces the candidate set by favoring road edges whose orientation and location agree with the observed polyline. The routing pass then restores network continuity by finding a legal path through those candidates. This avoids treating each GPS sample independently and reduces the chance of producing disconnected edge sequences that cannot represent a drivable route.
-
-\begin{algorithm}[t]
-\caption{Edge-weight scoring pass for a GPS polyline}
-\label{alg:route-edge-weights}
-\begin{algorithmic}[1]
-\Require Polyline $P=(p_1,\ldots,p_m)$, bounding-box subnetwork $N_{\mathrm{bb}}=(V_{\mathrm{bb}},E_{\mathrm{bb}})$ with edge headings $\psi_e$, integers $k,j\ge1$, angle threshold $\theta_{\max}=\pi/9$, trade-off $\lambda>0$.
-\Ensure Tier $w(e)\in\{1,10,1000\}$ for every $e\in E_{\mathrm{bb}}$ (lower is better).
-\State $w(e)\gets 1000$ for all $e\in E_{\mathrm{bb}}$
-\For{each segment $s_i=(p_i,p_{i+1})$, $i=1,\ldots,m-1$}
-    \State $\phi_i \gets$ heading of $s_i$, \quad $\mathcal{C}\gets\emptyset$
-    \For{each edge $e\in E_{\mathrm{bb}}$ with heading gap $\delta_e=|\phi_i-\psi_e|\le\theta_{\max}$}
-        \State $r_e \gets \lambda\delta_e + \tfrac{1}{2}\big(d(p_i,e)+d(p_{i+1},e)\big)$, add $e$ to $\mathcal{C}$
-    \EndFor
-    \State Sort $\mathcal{C}$ by increasing $r_e$, let $\mathrm{Top}_i$ be the first $k$ edges, $\mathrm{Sec}_i$ the next $j$
-    \State $w(e)\gets 1$ for $e\in\mathrm{Top}_i$, \quad $w(e)\gets\min(w(e),10)$ for $e\in\mathrm{Sec}_i$
-\EndFor
-\end{algorithmic}
-\end{algorithm}
-
-\begin{algorithm}[t]
-\caption{Route extraction by multi-start A$^\ast$}
-\label{alg:route-astar}
-\begin{algorithmic}[1]
-\Require $N_{\mathrm{bb}}$ with tiers $w(e)$, primary sets $\mathrm{Top}_1,\mathrm{Top}_{m-1}$ from Algorithm~\ref{alg:route-edge-weights}, trip endpoint $p_m$.
-\Ensure Lowest-cost route among $k$ multi-start runs.
-\State Goal set $G \gets \mathrm{Top}_{m-1}$
-\For{each start edge $e\in \mathrm{Top}_1$}
-    \State Run A$^\ast$ from $e$ with cost $c(e')=w(e')\cdot\mathrm{len}(e')$ and heuristic $h=$ Euclidean distance to $p_m$, stopping as soon as the search reaches $G$
-\EndFor
-\State \Return the cheapest of the $k$ resulting routes
-\end{algorithmic}
-\end{algorithm}
-
-\begin{figure*}[t]
-    \centering
-    \includegraphics[width=\textwidth]{figures/bb.png}
-    \caption{Route matching on the road network. The bounding box, the roads and junctions it restricts the search to (burgundy), the raw GPS polyline (light blue, numbered samples), and the final matched route (dark) are marked, with orange stars showing the GPS points projected onto it.}\label{fig:route-matching}
-\end{figure*}
-
-\subsubsection{Porto-G: Graph Dataset Construction and Validation}
-Once route matching is applied to every Porto-T trajectory, each matched route is aggregated chronologically into ordered 30-second snapshots, using interpolation to compute each vehicle's current speed and to update the dynamic traffic state on each edge. Conversion succeeds for only around 75\% of trajectories, since a trajectory may fail to map-match onto the road network. A statistical comparison of the converted population against Porto-T's duration distribution showed it skewed toward shorter trips, so we removed this skew with a stratified resampling step that matches the converted population's duration histogram to Porto-T's bucket by bucket, as Fig.~\ref{fig:porto-g-vs-t}a shows. Duration matching is performed independently within each chronological split, using the same split's Porto-T total trip-duration distribution as the reference. Trips are bucketed into $[315,450)$, $[450,600)$, $[600,750)$, and $[750,945]$ seconds, with trips below 315 seconds excluded from the matched corpus. For each bucket, Porto-G trips are uniformly downsampled with fixed random seed 42 so that the retained Porto-G bucket proportions match Porto-T as closely as possible while minimizing data loss. The procedure uses removal only: no oversampling or duplicated trips are introduced. The resulting duration-matched Porto-G corpus is fixed once and reused for all DSTRA-GNN variants and graph-native baselines. This duration-matched population is the Porto-G dataset used throughout this thesis, detailed in Table~\ref{tab:dataset-stats}. The resulting distance distribution still favors shorter trips than Porto-T's even after duration-matching, as Fig.~\ref{fig:porto-g-vs-t}b shows. This reflects \texttt{route\_length} being the road-network shortest path rather than the raw GPS polyline length Porto-T uses. The shift widens Porto-G's distance range rather than narrowing it: the full range of Porto-T's distances remains represented within Porto-G, just with added density toward shorter trips.
-
-This validation step is important because conversion failure is not random. Trips with noisy samples, sparse points, unusual road geometry, or map inconsistencies are harder to convert. Without duration matching, the converted graph dataset could become easier than the original trajectory benchmark simply because difficult trips were filtered away. Matching the duration distribution reduces this concern and makes the Porto-G evaluation more meaningful.
-
-\begin{figure}[t]
-    \centering
-    \subfloat[Trip duration]{\includegraphics[width=0.48\linewidth]{figures/porto_g_vs_porto_t_duration.png}}\hfill
-    \subfloat[Trip distance]{\includegraphics[width=0.48\linewidth]{figures/porto_g_vs_porto_t_distance.png}}
-    \caption{Duration-matched Porto-G vs.\ Porto-T density (KDE) for trip duration (a) and distance (b), with the eval band $[315,945]$\,s / $[1{,}760,7{,}320]$\,m shaded. The duration distributions overlap closely within the band by construction, as Table~\ref{tab:dataset-stats} confirms. The distance offset in (b) reflects the shortest-path-route vs.\ GPS-polyline measurement difference, not a sampling artifact.}\label{fig:porto-g-vs-t}
-\end{figure}
-
-The resulting dataset, Porto-G, therefore exposes the same $(V_t, E_t, \{A_t^{(\rho)}\}_\rho)$ graph structure, node/edge feature schema, and \texttt{vehicle\_route\_left} convention, so no changes to the model code, training loop, or evaluation metrics are required. The shared schema does not make the data-generating process identical: Porto-G differs from SUMO in route provenance, map-matching noise, and fleet density, and these differences are part of the intended real-trajectory-derived evaluation. Porto-G inherits Porto-T's chronological train/validation/test assignment after conversion, so every graph snapshot and trip label remains in the same calendar split as its source trajectory.
-
-\subsection{Dataset Validity and Temporal Framing}
-
-\subsubsection{Leakage Considerations}\label{sec:leakage}
-This section considers two potential sources of information leakage: (i) whether the edge weights used to compute \texttt{vehicle\_route\_left} via shortest-path search reflect information unavailable at deployment time, and (ii) whether any feature counts future routing demand.
-
-\textbf{Route edge weights.} For both datasets, each vehicle's route is computed once, statically, and independently of current or historical traffic, never as a traffic-conditioned or historical average. For SUMO, the route is computed once per trip using TraCI's Dijkstra implementation~\cite{SUMO2018,dijkstra1959}, weighting each edge by its length divided by its speed limit. For Porto-G, the route is the map-matched path of the vehicle's own recorded GPS trajectory, with no linkage to any other hidden feature.
-
-\textbf{Edge demand.} At each snapshot, the road-edge feature \texttt{edge\_demand} is computed by adding one to an edge's count for every currently active vehicle whose remaining route (\texttt{vehicle\_route\_left}) includes that edge, then normalizing the result. Because it only counts vehicles already present in the current snapshot and their already-fixed remaining plans, it reflects current demand at the time it is observed, not a forecast of future demand, so it does not leak information about routing decisions that have not yet occurred.
-
-These choices deliberately keep the model within the information available at prediction time. Route awareness is useful only if it does not smuggle in the answer. The route suffix indicates intended future path, but it does not include realized future speed or realized arrival time. Current demand counts expose the already observed set of active vehicles, not vehicles that will depart later.
-
-\subsubsection{Temporal Windowing}
-ETA prediction requires reasoning over temporal dynamics. We construct a window of $H$ consecutive snapshots:
-\begin{equation}
-\mathcal{G}_{t-H+1:t} = \{G_\tau\}_{\tau=t-H+1}^t,
-\end{equation}
-where $H$ is configurable. Consecutive graph windows are generated by sliding this window forward through the dataset. In the reported DSTRA-GNN experiments, the stride is one snapshot, so adjacent windows share $H{-}1$ snapshots. The prediction target is the ETA of vehicles present in the final snapshot $G_t$.
-
-The temporal window is used because traffic state has momentum. A single snapshot may show that a road is crowded, but it may not reveal whether congestion is building or clearing. A short history of road-edge states provides this direction of change. The thesis uses a 30-snapshot window with 30-second sampling, corresponding to 15 minutes of context in the main experiments.
-
-\section{DSTRA-GNN Model}
 
 \subsection{DSTRA-GNN Architecture}
 Our DSTRA-GNN model integrates spatial, temporal, and route information. See the complete architecture in Fig.~\ref{fig:temporal-moe-eta}. The model receives a graph window $\mathcal{G}_{t-H+1:t}$ and predicts one ETA value for every vehicle node in the final snapshot $G_t$. The full model is composed of five main blocks: graph encoding, temporal aggregation, vehicle selection, route encoding, and a fusion plus Mixture-of-Experts prediction head.
 
-Let $N_t=|V_t|$ be the number of nodes in the final snapshot, $M_t=|E_t|$ the number of edges, $R=|E^{\mathrm{road}}|$ the number of static road edges, and $B_t=|V_t^v|$ the number of active vehicle nodes at prediction time. The input feature dimensions depend on node type and dataset, as listed in Table~\ref{tab:node-edge-features}. Junction features have dimension 10 in SUMO and 6 in Porto-G. Vehicle features have dimension 22 in SUMO and 18 in Porto-G. Road-edge features have dimension 7 in both datasets. The hidden representation size used by the graph encoder and temporal branch is 128. Table~\ref{tab:model-component-dims} summarizes the main component inputs and outputs.
+Let $N_t=|V_t|$ be the number of nodes in the final snapshot, $M_t=|E_t|$ the number of edges, $R=|E^{\mathrm{road}}|$ the number of static road edges, and $B_t=|V_t^v|$ the number of active vehicle nodes at prediction time. The input feature dimensions depend on node type and dataset, as listed in Table~\ref{tab:node-edge-features}. Junction features have dimension 10 in SUMO and 6 in Porto-G. Vehicle features have dimension 22 in SUMO and 18 in Porto-G, because the Porto road network downloaded from OSM does not include zone assignments and Porto-G therefore omits zone one-hot features. Road-edge features have dimension 7 in both datasets. The hidden representation size used by the graph encoder and temporal branch is 128. Table~\ref{tab:model-component-dims} summarizes the main component inputs and outputs.
 
 \begin{table}[t]
     \centering
@@ -208,44 +125,65 @@ Let $N_t=|V_t|$ be the number of nodes in the final snapshot, $M_t=|E_t|$ the nu
         \toprule
         \textbf{Component} & \textbf{Input} & \textbf{Output} & \textbf{Purpose} \\
         \midrule
-        Graph encoder & $G_t$ with node features and road-edge attributes & node embeddings in $\mathbb{R}^{N_t\times128}$ & encode topology and local traffic state \\
+        Graph encoder & $G_t$ with node features, edge index, and edge attributes & node embeddings in $\mathbb{R}^{N_t\times128}$ & encode topology and local traffic state \\
         Vehicle selection & $\mathbb{R}^{N_t\times128}$ & $\mathbb{R}^{B_t\times128}$ & keep ETA target nodes only \\
         Route encoder & edge-ID sequence of length $L_i$ & route vector in $\mathbb{R}^{64}$ per vehicle & summarize remaining path \\
-        Temporal aggregator & dynamic road-state sequence over $R$ road edges and $H{-}1$ snapshots & graph context vector & summarize recent network evolution \\
-        Fusion MLP & vehicle, route, and temporal vectors & fused vector in $\mathbb{R}^{192}$ per vehicle & combine prediction context \\
-        MoE head & fused vector in $\mathbb{R}^{192}$ & scalar ETA per vehicle & produce final prediction \\
+        Temporal aggregator & dynamic road-state sequence in $\mathbb{R}^{R\times(H-1)\times4}$ & context vector in $\mathbb{R}^{128}$ & summarize recent network evolution \\
+        Fusion MLP & vehicle, route, and temporal vectors in $\mathbb{R}^{320}$ & fused vector in $\mathbb{R}^{192}$ per vehicle & combine prediction context \\
+        MoE head & fused vector in $\mathbb{R}^{192}$ & scalar normalized ETA per vehicle & produce final prediction \\
         \bottomrule
     \end{tabular}}%
 \end{table}
 
-\subsubsection{Graph Encoder}
+These sizes fall into two groups. The raw input widths are determined by the feature schema in Table~\ref{tab:node-edge-features}: they differ between SUMO and Porto-G only where the available attributes differ, the temporal branch uses four dynamic road-state channels, and the fusion input of 320 is simply the concatenation $128+64+128$. The learned hidden widths are a shared default, kept identical on both datasets and across ablation variants, rather than the outcome of a hidden-size search. A common 128-dimensional working space gives the graph encoder and GRU comparable capacity and lets each GATv2 layer keep matching input and output sizes for residual connections. Four attention heads partition that width evenly. The route embedding uses 64 dimensions because it represents discrete road identity rather than a full node state, and because Porto-G's large road vocabulary makes a wider embedding table substantially more expensive. Fusion then maps the concatenated vector through a 256-dimensional hidden layer to a 192-dimensional representation for the MoE head. Unlike these widths, the number of experts was varied in the sensitivity sweep of Table~\ref{tab:moe-expert-sweep}.
 
-The graph encoder processes the final graph snapshot $G_t$. Its input is the heterogeneous traffic graph with node features, relation-specific edge indices, and 7-dimensional edge attributes for the road-edge relation only. Its output is a 128-dimensional embedding for every node in the snapshot:
+\begin{figure}[H]
+    \centering
+    \resizebox{\textwidth}{!}{\input{figures/fig_encoder.tikz}}
+    \caption{Graph encoder structure. Node features are projected to 128 dimensions and processed by two shared edge-aware GATv2 layers. The edge index has shape $\mathbb{N}^{2\times M_t}$, and every active edge supplies a seven-dimensional attribute row, with zero rows for dynamic traversal and interaction edges.}\label{fig:graph-encoder-structure}
+\end{figure}
+
+\subsubsection{Graph Encoder}\label{sec:graph-encoder}
+
+The graph encoder processes the final graph snapshot $G_t$. Its input is one combined directed edge index over the active road, traversal, and interaction edges, together with a seven-dimensional edge-attribute row for every edge. Road-edge rows contain the features in Table~\ref{tab:node-edge-features}. Dynamic-edge rows are zero. Its output is a 128-dimensional embedding for every node in the snapshot:
 \begin{equation}
     \mathbf{H}_t = \mathrm{GraphEncoder}(G_t) \in \mathbb{R}^{N_t \times 128}.
 \end{equation}
+Fig.~\ref{fig:graph-encoder-structure} shows the encoder structure and the tensor sizes passed through the two GATv2 layers.
 
-The encoder uses two GATv2-based layers~\cite{brody2022gatv2} with edge features, four attention heads per layer, GELU activations~\cite{hendrycks2016gelu}, residual connections, LayerNorm, and dropout 0.1. The purpose of this block is to let each node aggregate information from its graph neighborhood. For a vehicle node, this neighborhood may include the road segment it occupies, nearby vehicles linked by interaction edges, and junction context through traversal edges. For a junction node, it includes adjacent road topology and attached vehicle chains.
+The encoder uses two GATv2-based layers~\cite{brody2022gatv2} with edge features, four attention heads per layer, GELU activations~\cite{hendrycks2016gelu}, residual connections, LayerNorm, and dropout 0.1. Each head produces 32 features, so concatenating the four heads preserves the 128-dimensional residual width. Each directed edge carries a message from its source row to its destination row. A vehicle therefore aggregates only from its incoming neighbors (plus the self-loop added by GATv2), while a junction aggregates from incoming road or traversal edges. Two layers extend this receptive field by another directed hop.
 
-The implementation uses separate GATv2 convolutions for the road, junction-to-vehicle, vehicle-to-junction, and vehicle-to-vehicle relations inside a shared heterogeneous graph encoder. The road-edge convolution receives the 7-dimensional road-edge attributes. The dynamic-edge convolutions receive only their relation-specific edge indices, with no scalar or one-hot edge attributes.
+The implementation uses one shared GATv2 convolution per layer rather than separate convolutions for road, junction-to-vehicle, vehicle-to-junction, and vehicle-to-vehicle relations. All enabled edges are concatenated before convolution. Consequently, the relation categories determine graph construction and ablation membership, whereas road-edge attributes, including zero attributes on dynamic edges, condition the shared attention operation.
 
-GATv2 is used because attention allows the encoder to weight neighboring nodes and edge features differently for each prediction context. In traffic graphs, not every adjacent relation has equal importance. A nearby vehicle, a downstream junction, and a static road edge carry different information. Attention provides a flexible way to learn these differences without hard-coding fixed propagation weights. The two-layer structure lets information pass beyond immediate neighbors while keeping the encoder shallow enough for large graph snapshots.
+GATv2 is used because attention allows the encoder to weight incoming nodes and edge attributes differently for each prediction context. Attention provides a flexible learned aggregation without hard-coding fixed propagation weights. This does not make the current encoder relation-specific: semantic edge types are not separate parameter sets. The two-layer structure permits two directed hops while keeping the encoder shallow enough for large graph snapshots.
+
+\begin{figure}[H]
+    \centering
+    \resizebox{\textwidth}{!}{\input{figures/fig_temporal_gru_detail.tikz}}
+    \caption{Temporal GRU detail. Per-edge dynamic road-state sequences across $H{-}1$ snapshots are projected from four channels to 128 dimensions, processed by a GRU, reduced through the final hidden state and LayerNorm, projected to 128 dimensions, and mean-pooled over static road edges to produce $\mathbf{c}_t\in\mathbb{R}^{128}$.}\label{fig:gru-detail}
+\end{figure}
 
 \subsubsection{Temporal Aggregator}
 
 The temporal aggregator processes the pre-final part of the window, $\{G_{t-H+1},\ldots,G_{t-1}\}$. For each persistent road edge, it builds a feature sequence of length $H-1$ using only dynamic road-state features, so the temporal branch captures changes in traffic state rather than repeated static road attributes. The temporal input has shape
 \begin{equation}
-    \mathbf{X}^{\mathrm{road}}_{t-H+1:t-1} \in \mathbb{R}^{R \times (H-1) \times d_{\mathrm{dyn}}},
+    \mathbf{X}^{\mathrm{road}}_{t-H+1:t-1} \in \mathbb{R}^{R \times (H-1) \times 4},
 \end{equation}
-where $d_{\mathrm{dyn}}$ is the dynamic road-state feature dimension. Each road edge therefore has a history describing recent traffic state, including speed, density, demand, and occupancy.
+where the four dynamic channels are average speed, density, demand, and occupancy. Each road edge therefore has a history describing recent traffic state.
 
 A GRU~\cite{cho2014gru} processes each road-edge sequence. The final hidden state is a temporal summary for that edge. These edge summaries are normalized, projected to the edge-representation dimension $d_{\mathrm{edge}}$, and mean-pooled over all static road edges to produce one graph-level temporal context vector:
 \begin{equation}
-    \mathbf{c}_t \in \mathbb{R}^{d_{\mathrm{edge}}}.
+    \mathbf{c}_t \in \mathbb{R}^{128}.
 \end{equation}
-This context is broadcast to all vehicle predictions in the final snapshot.
+This context is broadcast to all vehicle predictions in the final snapshot. Fig.~\ref{fig:gru-detail} shows the temporal branch, including the $4\rightarrow128$ input projection, 128-dimensional GRU hidden state, output projection, and mean pooling over persistent road edges.
 
 The temporal module is deliberately applied to persistent road edges rather than to vehicle nodes. Vehicle nodes appear and disappear as trips start and end, which makes long vehicle-level sequences irregular. Road edges persist throughout the window, so their feature histories provide a stable temporal signal. This choice keeps the temporal branch simple while still allowing it to summarize congestion buildup and dissipation across the network. The broadcast context is global rather than route-conditioned. It captures the recent state of the network as a whole, while the route encoder later tells the model which parts of the network are relevant for each vehicle. Fig.~\ref{fig:gru-detail} shows the GRU temporal branch in detail.
+
+\begin{figure}[H]
+    \centering
+    \resizebox{0.75\textwidth}{!}{\input{figures/fig_vehicle_selection.tikz}}
+    \caption{Vehicle selection structure. The graph encoder emits one 128-dimensional embedding per node, and the vehicle-index set $V_t^v$ selects the $B_t$ rows that correspond to active vehicle ETA targets.}\label{fig:vehicle-selection-structure}
+\end{figure}
 
 \subsubsection{Vehicle Selection}
 
@@ -253,7 +191,13 @@ The graph encoder outputs embeddings for all nodes, but ETA labels are defined o
 \begin{equation}
     \mathbf{Z}^{v}_t = \mathbf{H}_t[V_t^v] \in \mathbb{R}^{B_t \times 128}.
 \end{equation}
-This step has no trainable parameters. Its purpose is to align the model output with the supervised target: one ETA value per active vehicle.
+This step has no trainable parameters. Its purpose is to align the model output with the supervised target: one ETA value per active vehicle. One selected row is retained for each active vehicle prediction. Fig.~\ref{fig:vehicle-selection-structure} shows this row-selection operation and its input and output sizes.
+
+\begin{figure}[H]
+    \centering
+    \resizebox{\linewidth}{!}{\input{figures/fig_route_encoder.tikz}}
+    \caption{Route encoder structure. Each remaining road-edge ID is mapped through a dataset-specific embedding table of size $|E^{\mathrm{road}}|\times64$, then mean-pooled into one 64-dimensional route vector per vehicle.}\label{fig:route-encoder-structure}
+\end{figure}
 
 \subsubsection{Route Encoder}
 
@@ -261,7 +205,7 @@ For each vehicle $i$, the route input is the ordered sequence \texttt{vehicle\_r
 \begin{equation}
     \mathbf{r}_i = (e_{i,1}, e_{i,2}, \ldots, e_{i,L_i}).
 \end{equation}
-Each edge ID is mapped through a learned embedding table whose vocabulary size is the number of road edges in the dataset: 1,294 for SUMO and 79,160 for Porto-G, as shown in Table~\ref{tab:dataset-stats}. The embedding dimension is 64, so the embedded route has shape $\mathbb{R}^{L_i \times 64}$. Mean pooling over the route dimension gives one fixed-size route vector, with an explicit zero-vector case for empty route suffixes:
+Each edge ID is mapped through a learned embedding table whose vocabulary size is the number of road edges in the dataset: 1,294 for SUMO and 79,160 for Porto-G, as shown in Table~\ref{tab:dataset-stats}. The embedding dimension is 64, so the embedded route has shape $\mathbb{R}^{L_i \times 64}$. This width is smaller than the 128-dimensional graph hidden size because the table stores a discrete road-identity vector rather than a full node-state encoding, and because Porto-G's large road vocabulary would make a wider table substantially more expensive. Mean pooling over the route dimension gives one fixed-size route vector, with an explicit zero-vector case for empty route suffixes:
 \begin{equation}
     \mathbf{q}_i =
     \begin{cases}
@@ -270,10 +214,17 @@ Each edge ID is mapped through a learned embedding table whose vocabulary size i
     \end{cases}
     \qquad \mathbf{q}_i\in\mathbb{R}^{64}.
 \end{equation}
-The empty case occurs when the vehicle is already on its final road edge, since the current edge is excluded from \texttt{vehicle\_route\_left}; the implementation represents this case by the zero route vector rather than by a learned empty-route token.
+The empty case occurs when the vehicle is already on its final road edge, since the current edge is excluded from \texttt{vehicle\_route\_left}. The implementation represents this case by the zero route vector rather than by a learned empty-route token.
 For a batch of vehicles, the route encoder output is $\mathbf{Q}_t\in\mathbb{R}^{B_t\times64}$.
+The route encoder structure and dimensions are shown in Fig.~\ref{fig:route-encoder-structure}.
 
 The purpose of the route encoder is to expose future path intent. The graph encoder tells the model what the current traffic graph looks like. The route encoder tells it which road segments remain on each vehicle's path. Mean pooling is intentionally simple and efficient, and it worked well in the reported experiments. It is also a limitation: this route representation is order-insensitive, so it summarizes which edges remain but not their exact sequence beyond what the edge embeddings can indirectly encode. A sequence route encoder, such as a GRU or Transformer over edge IDs, is a natural future extension.
+
+\begin{figure}[H]
+    \centering
+    \resizebox{\textwidth}{!}{\input{figures/fig_vehicle_selection_fusion.tikz}}
+    \caption{Fusion layer structure. Vehicle embeddings, route vectors, and the broadcast temporal context are concatenated into $B_t\times320$ and passed through a $320\rightarrow256\rightarrow192$ MLP to produce fused vehicle representations.}\label{fig:fusion-structure}
+\end{figure}
 
 \subsubsection{Fusion Layer}
 
@@ -281,17 +232,24 @@ For each vehicle, the fusion input concatenates the vehicle embedding, optional 
 \begin{equation}
     128 + 64 + 128 = 320.
 \end{equation}
+The first 128 dimensions come from the selected vehicle's graph embedding $\mathbf{z}^v_i$, the 64 dimensions come from the route vector $\mathbf{q}_i$, and the final 128 dimensions come from the temporal context $\mathbf{c}_t$ after it is broadcast to the vehicle level.
 The fusion MLP maps this vehicle-specific context into a 192-dimensional representation:
 \begin{equation}
     \mathbf{u}_i = \mathrm{FusionMLP}([\mathbf{z}^v_i,\mathbf{q}_i,\mathbf{c}_t]) \in \mathbb{R}^{192}.
 \end{equation}
-The fusion block uses a hidden layer of size 256, GELU activation, LayerNorm, and dropout 0.1.
+The fusion block uses a hidden layer of size 256, GELU activation, LayerNorm, dropout 0.1, and a final projection to 192 dimensions. This is a moderate compression of the concatenated 320-dimensional input: smaller than the concat, but large enough for the MoE experts to share a common fused space. Fig.~\ref{fig:fusion-structure} shows the complete fusion path from $\mathbf{Z}^v_t$, $\mathbf{Q}_t$, and $\mathbf{c}_t$ to the fused representation.
 
-The purpose of fusion is to place the three information sources in a shared prediction space. The vehicle embedding provides current local state, the route vector provides future path context, and the temporal vector provides recent network evolution. The ablation variants remove one or more of these inputs, but the full model uses all three.
+The purpose of fusion is to place the three information sources in a shared prediction space. The vehicle embedding provides current local state, the route vector provides future path context, and the temporal vector provides recent network evolution. In ablation variants, missing branches are removed before concatenation, but the full model uses all three.
+
+\begin{figure}[H]
+    \centering
+    \resizebox{\textwidth}{!}{\input{figures/fig_router_moe.tikz}}
+    \caption{Mixture-of-Experts prediction head. A router maps each fused vehicle vector from 192 dimensions to six expert scores, applies temperature-scaled softmax, selects the top two experts, and combines their scalar normalized-space predictions.}\label{fig:moe-head-structure}
+\end{figure}
 
 \subsubsection{Mixture-of-Experts Prediction Head}
 
-The fused vector $\mathbf{u}_i\in\mathbb{R}^{192}$ is passed to a sparse Top-$k$ Mixture-of-Experts head, following the general mixture-of-experts idea~\cite{jacobs1991moe} and modern sparse routing variants~\cite{shazeer2017outrageously}. The head contains six expert networks. For vehicle $i$, the router produces logits $\mathbf{s}_i\in\mathbb{R}^{E}$ over $E$ experts. During training only, Gaussian noise with std 0.15 is added to these logits; no routing noise is used at evaluation time. The logits are then divided by temperature $\tau=1.2$. The full softmax probabilities over all experts are used for load-balancing statistics, while prediction uses sparse Top-$k$ routing. Specifically, the model selects the top $k=2$ logits and applies a softmax only over those selected logits, so the selected expert weights are renormalized to sum to one:
+The fused vector $\mathbf{u}_i\in\mathbb{R}^{192}$ is passed to a sparse Top-$k$ Mixture-of-Experts head, following the general mixture-of-experts idea~\cite{jacobs1991moe} and modern sparse routing variants~\cite{shazeer2017outrageously}. The head contains six expert networks. For vehicle $i$, the router produces logits $\mathbf{s}_i\in\mathbb{R}^{E}$ over $E$ experts. During training only, Gaussian noise with std 0.15 is added to these logits. No routing noise is used at evaluation time. The logits are then divided by temperature $\tau=1.2$. The full softmax probabilities over all experts are used for load-balancing statistics, while prediction uses sparse Top-$k$ routing. Specifically, the model selects the top $k=2$ logits and applies a softmax only over those selected logits, so the selected expert weights are renormalized to sum to one:
 \begin{equation}
     g_{i,m} =
     \frac{\exp(s_{i,m}/\tau)}
@@ -303,8 +261,15 @@ Only the selected experts contribute to the prediction:
     \hat{y}_i = \sum_{m\in\mathrm{TopK}(i)} g_{i,m} f_m(\mathbf{u}_i),
 \end{equation}
 where $f_m$ is expert $m$.
+Fig.~\ref{fig:moe-head-structure} shows the router, Top-$k$ selection, and weighted combination.
 
-Each expert maps the 192-dimensional fused representation to a scalar ETA prediction in the normalized target space used during training. After inference, the prediction is transformed back to seconds for reporting. The MoE head is used as an architectural design choice motivated by the heterogeneity of ETA examples. Short urban trips, longer connector trips, sparse Porto-G snapshots, and dense SUMO snapshots may benefit from different local regression behavior.
+\begin{figure}[H]
+    \centering
+    \resizebox{\textwidth}{!}{\input{figures/fig_moe_expert.tikz}}
+    \caption{Internal structure of one MoE expert. Each selected expert receives $\mathbf{u}_i\in\mathbb{R}^{192}$, applies two 192-dimensional hidden transformations with dropout and a residual skip path, and emits one scalar normalized-space prediction.}\label{fig:moe-expert-structure}
+\end{figure}
+
+Each expert maps the 192-dimensional fused representation to a scalar ETA prediction in the normalized target space used during training. In the implementation, each expert uses two 192-dimensional hidden transformations with GELU and dropout, followed by a residual addition and scalar output projection, as shown in Fig.~\ref{fig:moe-expert-structure}. After inference, the prediction is transformed back to seconds for reporting. The MoE head is used as an architectural design choice motivated by the heterogeneity of ETA examples. Short urban trips, longer connector trips, sparse Porto-G snapshots, and dense SUMO snapshots may benefit from different local regression behavior.
 
 We route to $k=2$ of 6 experts as a single shared default across datasets. As shown in Table~\ref{tab:moe-expert-sweep}, this expert count gives the best SUMO result by a larger margin while remaining within 0.19\,s MAE of the best Porto-G expert-count setting. The one-expert row serves as a single residual MLP-head baseline under the same fused representation. Multi-expert variants improve over this baseline on both datasets, although the sweep should be interpreted as expert-count sensitivity rather than a fully parameter-matched comparison against all possible MLP heads. The six-expert default avoids per-dataset expert-count tuning while keeping the router tractable at the batch size used in the experiments. Load-balancing regularization, described in Sect.~\ref{sec:loss}, discourages the router from sending most vehicles to only one expert.
 
@@ -327,28 +292,17 @@ We route to $k=2$ of 6 experts as a single shared default across datasets. As sh
     \end{tabular}
 \end{table}
 
-% ===== TikZ Diagram of Model Architecture =====
-\begin{figure*}[t]
-    \centering
-    \resizebox{0.88\textwidth}{!}{\input{figures/fig_temporal_moe_eta.tikz}}
-    \caption{DSTRA-GNN architecture. The final graph snapshot $G_t$ is processed by the shared Graph Encoder, while the preceding $H{-}1$ road-edge histories are processed by the temporal module. Prediction is made for vehicles in the final snapshot $t^*{=}t$. In the full variant, a Route Encoder summarizes each vehicle's remaining path before Fusion and a Top-$k$ MoE head produces per-vehicle ETA.}\label{fig:temporal-moe-eta}
-\end{figure*}
-
-\begin{figure}[t]
-    \centering
-    \resizebox{\linewidth}{!}{\input{figures/fig_temporal_gru_detail.tikz}}
-    \caption{Temporal GRU detail: per-edge dynamic road-state sequences across $H{-}1$ snapshots are projected, processed by a GRU, reduced via the final hidden state + LayerNorm, projected to edge dimension, then mean-pooled over static edges to a graph-level context vector.}\label{fig:gru-detail}
-\end{figure}
-
 \subsection{Learning Objective and Training Protocol}\label{sec:loss}
 We train the model with supervised regression on ETA targets, in a normalized target space:
 \begin{equation}
 y_{log} = \log\big(1 + y_{sec}\big)
+\label{eq:log-target}
 \end{equation}
 \begin{equation}
 y_{log,z} = \frac{y_{log} - \mu}{\sigma}
+\label{eq:log-target-z}
 \end{equation}
-where $y_{sec}$ is the raw ETA in seconds and $(\mu,\sigma)$ are computed on the training set. Let $z_i$ denote the normalized log target for vehicle $i$, and let $\hat{z}_i$ be the model output in the same target space. The primary training loss is MAE computed in this transformed space:
+where $y_{sec}$ is the raw ETA in seconds and $(\mu,\sigma)$ are computed on the training set. Let $z_i$ denote the normalized log target for vehicle $i$, equivalent to $y_{log,z}$, and let $\hat{z}_i$ be the model output in the same target space. The inverse of this mapping, used when reporting seconds-space ETA, is Eq.~\eqref{eq:eta-seconds-inverse}. The primary training loss is MAE computed in this transformed space:
 \begin{equation}
 \mathcal{L}_{z\text{-MAE}} = \frac{1}{N}\sum_{i=1}^N \big| \hat{z}_i - z_i \big|,
 \end{equation}
@@ -373,9 +327,11 @@ and the router regularizer is implemented as KL-to-uniform:
 \begin{equation}
     \mathcal{L}_{\text{kl}} = \sum_e I_e \log(E I_e + 10^{-8}).
 \end{equation}
-If an expert receives no selected samples in a batch, it is skipped for that batch; its load is zero and it contributes no expert output for that batch.
+If an expert receives no selected samples in a batch, it is skipped for that batch. Its load is zero and it contributes no expert output for that batch.
 
-We train with AdamW~\cite{loshchilov2019adamw} (lr $10^{-3}$, weight decay $10^{-2}$), a two-epoch linear warmup followed by cosine decay, batch size 6, and early stopping with patience 50 over a maximum of 500 epochs. The training scripts cap the number of gradient steps per epoch for tractability on the large snapshot datasets. This configuration is shared by all six ablation variants on both SUMO and Porto-G, with no per-dataset or per-variant tuning, so differences primarily reflect the architectural toggles defined in Sect.~\ref{sec:ablation-variants} rather than per-run tuning. Training runs on a single NVIDIA RTX 5080 GPU: one training step takes $\sim$0.18\,s on SUMO ($1{,}294$ road edges, up to $\sim$282 active vehicles per snapshot) and a comparable time on Porto-G (larger but sparser graphs, $\sim$10--15 active vehicles per snapshot), with a full run completing within a few hours per seed per variant and no training instability observed.
+We train with AdamW~\cite{loshchilov2019adamw} (lr $10^{-3}$, weight decay $10^{-2}$), a two-epoch linear warmup followed by cosine decay, batch size 6, and early stopping with patience 50 over a maximum of 500 epochs. AdamW is an adaptive gradient optimizer derived from Adam, but it decouples weight decay from the adaptive gradient update. This is useful here because DSTRA-GNN combines attention layers, route embeddings, recurrent temporal aggregation, and a sparse MoE head, whose parameter groups can have different gradient scales. The adaptive update makes training less sensitive to a single global step size than plain stochastic gradient descent, while decoupled weight decay gives a cleaner regularization effect than classical Adam with L2 regularization folded into the gradient update. We therefore use AdamW as a stable default rather than tuning separate optimizers for different components.
+
+The training scripts cap the number of gradient steps per epoch for tractability on the large snapshot datasets. This configuration is shared by all six ablation variants on both SUMO and Porto-G, with no per-dataset or per-variant tuning, so differences primarily reflect the architectural toggles defined in Sect.~\ref{sec:ablation-variants} rather than per-run tuning. Training runs on a single NVIDIA RTX 5080 GPU: one training step takes $\sim$0.18\,s on SUMO ($1{,}294$ road edges, up to $\sim$282 active vehicles per snapshot) and a comparable time on Porto-G (larger but sparser graphs, $\sim$10--15 active vehicles per snapshot), with a full run completing within a few hours per seed per variant and no training instability observed.
 
 For completeness, we report the following definitions used in evaluation:
 \begin{equation}
@@ -384,24 +340,95 @@ For completeness, we report the following definitions used in evaluation:
 \begin{equation}
 \mathrm{MAPE}(\%) = 100\cdot \frac{1}{N}\sum_{i=1}^{N} \left|\frac{\hat{y}_i - y_i}{y_i}\right|
 \end{equation}
-All metrics are computed in seconds. The precise evaluation protocol and population, including trip-start protocol-range metrics and retained-row SUMO p95 metrics, are defined in Sect.~\ref{sec4}.
+All metrics are computed in seconds. The precise evaluation protocol and population, including first-evaluable-prediction protocol-range metrics and retained-row SUMO p95 metrics, are defined in Sect.~\ref{sec4}.
 
 The log transform is used because ETA distributions are positive and right-skewed. Training directly in seconds can make long trips dominate the regression loss, while training in normalized log space gives the optimizer a more stable target scale. Metrics are still reported in seconds so the results remain interpretable.
 
 \paragraph{Complexity and model inference runtime.}
-Per-snapshot spatial encoding is $\mathcal{O}(|E_t|)$. Temporal aggregation is $\mathcal{O}(|E_\text{road}|\cdot(H{-}1))$ over static road edges only (GRU processes each edge sequence sequentially). Once graph windows and route suffixes have been constructed, inference processes one window and emits per-vehicle ETAs at $t^*$ with negligible overhead beyond a single forward pass of the encoder plus GRU temporal aggregator. On a single RTX 5080, the full Porto-G test split runs at $\sim$58 windows/s ($\approx$17\,ms/window, batch size 1, including dataset loading of the stored graph-window inputs). This timing measures model-side inference on prebuilt graph data; it does not include upstream data acquisition, SUMO simulation, Porto map matching, graph construction, route reconstruction, or deployment-system overhead.
+Per-snapshot spatial encoding is $\mathcal{O}(|E_t|)$. Temporal aggregation is $\mathcal{O}(|E_\text{road}|\cdot(H{-}1))$ over static road edges only (GRU processes each edge sequence sequentially). Once graph windows and route suffixes have been constructed, inference processes one window and emits per-vehicle ETAs at $t^*$ with negligible overhead beyond a single forward pass of the encoder plus GRU temporal aggregator. On a single RTX 5080, the full Porto-G test split runs at $\sim$58 windows/s ($\approx$17\,ms/window, batch size 1, including dataset loading of the stored graph-window inputs). This timing measures model-side inference on prebuilt graph data. It does not include upstream data acquisition, SUMO simulation, Porto map matching, graph construction, route reconstruction, or deployment-system overhead.
 
-\section{Problem Statement}
-Given a temporal window of dynamic graphs $\mathcal{G}_{t-H+1:t}=\{G_{\tau}\}_{\tau=t-H+1}^{t}$, where each snapshot $G_{\tau}$ contains static junction nodes $V^{j}$, dynamic vehicle nodes $V_{\tau}^{v}$, static road edges, and time-varying interaction edges, the goal is to predict per-vehicle ETAs at the final snapshot $t^*{=}t$. We learn a function $f_{\theta}$ that maps
+\section{End-to-End Running Example}
+\label{sec:running-example}
+
+This section applies the preceding methodology to one schematic target vehicle $v^\star$. The example is pedagogical and is not a sampled record from SUMO or Porto-G. All displayed values illustrate the data flow rather than the output of a trained checkpoint. Figure~\ref{fig:running-example} provides the complete path from observed inputs to the reported ETA.
+
+\begin{figure}[H]
+    \centering
+    \resizebox{\linewidth}{!}{\input{figures/fig_running_example.tikz}}
+    \caption{End-to-end running example for target vehicle $v^\star$. The final graph snapshot supplies the target's graph representation, the suffix $[e_{BC},e_{CD}]$ supplies route context, and the preceding road-edge snapshots supply a graph-level temporal context. Their fused representation is routed through two selected experts in normalized target space and inverse-transformed to seconds. All displayed values are illustrative.}
+    \label{fig:running-example}
+\end{figure}
+
+Consider four junctions connected by the directed road edges $e_{AB}:A\rightarrow B$, $e_{BC}:B\rightarrow C$, and $e_{CD}:C\rightarrow D$. The target follows the complete route $[e_{AB},e_{BC},e_{CD}]$. At final snapshot $G_t$, it is on $e_{AB}$ with vehicle $v_2$ ahead on the same segment. Sorting the vehicles by distance from $A$ produces the order $A,v^\star,v_2,B$. The dynamic graph therefore contains the traversal edges $A\rightarrow v^\star$ and $v_2\rightarrow B$, together with the interaction edge $v^\star\rightarrow v_2$. It does not contain direct edges from $A$ to $v_2$ or from $v^\star$ to $B$.
+
+The observable target features include an illustrative speed of $8.0\,\mathrm{m/s}$, acceleration of $-0.6\,\mathrm{m/s^2}$, trip progress of $0.35$, and remaining route length of $3.2\,\mathrm{km}$. Vehicle $v_2$ has illustrative speed $5.5\,\mathrm{m/s}$ and acceleration $-0.4\,\mathrm{m/s^2}$. These values are only a readable subset of the complete vectors in Table~\ref{tab:node-edge-features}. The complete input features are normalized using the procedures and training-derived statistics in Appendix~\ref{app:feature-schema}.
+
+The current edge is excluded from \texttt{vehicle\_route\_left}. The route suffix provided to the model for the target is therefore
 \begin{equation}
-f_{\theta}\big(\mathcal{G}_{t-H+1:t},\,\texttt{vehicle\_route\_left}_t\big) \,\to\, \hat{\mathbf{y}}_t \in \mathbb{R}^{|V_t^v|},
+    R_{v^\star}(t)=[e_{BC},e_{CD}].
+    \label{eq:running-route-suffix}
 \end{equation}
-where $\texttt{vehicle\_route\_left}_t$ is each vehicle's remaining route as of the final snapshot $t$ only, and $\hat{\mathbf{y}}_t[i]$ is the predicted ETA for vehicle $i\in V_t^v$ after converting the model output back to seconds. The corresponding seconds-space evaluation MAE over vehicles present at $t$ is
+After the vehicle enters $e_{BC}$, the suffix becomes $[e_{CD}]$. On the final edge it can be empty, in which case the route encoder returns its documented zero vector. SUMO obtains the route from the path generated at trip start. Porto-G obtains it from the offline trajectory-reconstruction pipeline. After preparation, both domains expose the same route-suffix input.
+
+The temporal input provides the observed road history before $G_t$. For $e_{BC}$, the three displayed observations show average speed decreasing from $12.0$ to $10.0$ and then $7.5\,\mathrm{m/s}$, while occupancy rises from $0.35$ to $0.46$ and then $0.61$. These values indicate deterioration rather than only a slow final state. They are a compact illustration of the reported configuration, which uses $H=30$ snapshots sampled every 30 seconds. The temporal branch receives the preceding $H{-}1=29$ road-state observations. The graph encoder separately receives $G_t$. Neither input contains future road states or requires $v^\star$ to have already traversed $e_{BC}$.
+
+The graph encoder begins from the node and edge features in $G_t$ and applies the allowed directed message paths. The traversal edge $A\rightarrow v^\star$ supplies upstream junction context to the target. The interaction edge $v^\star\rightarrow v_2$ carries the target state forward and does not directly send $v_2$'s state back to $v^\star$. Self-loops and residual paths preserve the target's own information. Vehicle selection then retains the target row
 \begin{equation}
-\mathrm{MAE}_{sec}(t) = \frac{1}{|V_t^v|}\sum_{i\in V_t^v} \big| \hat{y}_t[i] - y_t[i] \big|.
+    \mathbf{h}^{\mathrm{graph}}_{v^\star}\in\mathbb{R}^{128}.
 \end{equation}
-The actual optimization loss is the normalized log-space objective defined in Sect.~\ref{sec:loss}, not this seconds-space reporting metric.
+Junction representations support message passing but are not independent ETA targets. The retained vector is a learned representation rather than a manually defined congestion score.
 
-This formulation is vehicle-centered. A single graph window may contain many active vehicles sharing the same graph context, while each prediction is individualized through that vehicle's embedding and remaining route.
+In parallel, the GRU processes the observed dynamic feature sequence for every persistent road edge. The speed decrease and occupancy increase on $e_{BC}$ contribute to its edge-level summary. Mean pooling over all persistent edge summaries produces the shared graph-level temporal context
+\begin{equation}
+    \mathbf{c}_t\in\mathbb{R}^{128}.
+\end{equation}
+Every vehicle in $G_t$ receives this same temporal vector. Vehicle-specific differentiation comes from the graph and route representations.
 
-The formulation also separates observation from label generation. The model observes the graph window and the final-snapshot route suffix. The target $y_t[i]$ is computed from the actual remaining travel time of vehicle $i$ after time $t$. During inference, this future travel time is unknown, which is exactly the quantity the model estimates.
+The route encoder maps the two remaining edge IDs to learned embeddings and mean-pools them:
+\begin{equation}
+    \mathbf{z}_{BC}=\mathrm{Emb}(e_{BC}),\qquad
+    \mathbf{z}_{CD}=\mathrm{Emb}(e_{CD}),\qquad
+    \mathbf{q}_{v^\star}=\frac{\mathbf{z}_{BC}+\mathbf{z}_{CD}}{2}
+    \in\mathbb{R}^{64}.
+    \label{eq:running-route-encoding}
+\end{equation}
+This vector exposes which road edges remain on the target's path. Mean pooling does not explicitly preserve that $e_{BC}$ precedes $e_{CD}$.
+
+The full model concatenates the target-specific graph vector, route vector, and shared temporal vector. The fusion module then maps the resulting 320-dimensional input to 192 dimensions:
+\begin{equation}
+    \mathbf{a}_{v^\star}=
+    [\mathbf{h}^{\mathrm{graph}}_{v^\star}\Vert
+     \mathbf{q}_{v^\star}\Vert\mathbf{c}_t]
+    \in\mathbb{R}^{320},\qquad
+    \mathbf{u}_{v^\star}=\mathrm{FusionMLP}(\mathbf{a}_{v^\star})
+    \in\mathbb{R}^{192}.
+    \label{eq:running-fusion}
+\end{equation}
+Concatenation places the three information sources side by side. The fusion MLP learns how they interact for ETA prediction.
+
+Finally, suppose the router produces the illustrative probability vector
+\begin{equation}
+    \mathbf{p}=[0.05,0.08,0.52,0.27,0.05,0.03].
+\end{equation}
+Top-$2$ routing selects experts 3 and 4 and renormalizes their weights:
+\begin{equation}
+    \widetilde p_3=\frac{0.52}{0.52+0.27}\approx0.658,
+    \qquad
+    \widetilde p_4=\frac{0.27}{0.52+0.27}\approx0.342.
+\end{equation}
+If the selected experts produce the illustrative normalized log-space outputs $f_3(\mathbf{u}_{v^\star})=0.20$ and $f_4(\mathbf{u}_{v^\star})=0.40$, their weighted combination is
+\begin{equation}
+    \hat z_{v^\star}
+    = \widetilde p_3 f_3(\mathbf{u}_{v^\star})
+      + \widetilde p_4 f_4(\mathbf{u}_{v^\star})
+    \approx 0.658(0.20)+0.342(0.40)
+    = 0.2684 \approx 0.268.
+\end{equation}
+This combination occurs in the model's training space, not directly in seconds. To complete the illustrative calculation, suppose that the training-set log-target statistics are $\mu=6.0$ and $\sigma=0.8$. Applying the inverse of Eqs.~\eqref{eq:log-target}--\eqref{eq:log-target-z} gives
+\begin{equation}
+    \widehat y^{\mathrm{sec}}_{v^\star}
+    = \exp\!\left(\mu+\sigma\hat z_{v^\star}\right)-1
+    = \exp\!\left(6.0+0.8(0.2684)\right)-1
+    \approx 499\ \mathrm{s}.
+\end{equation}
+The values $\mu=6.0$ and $\sigma=0.8$ are pedagogical rather than dataset statistics. The calculation therefore produces an illustrative ETA of approximately $499$ seconds for $v^\star$. This completes the path from the observed graph, remaining route, and preceding road history to one ETA in the reporting space.

@@ -1,0 +1,90 @@
+% TikZ: Two consecutive snapshots for mapping ETA to graph neural learning.
+% Uses the same visual language as fig_dynamic_graph.tikz.
+\tikzset{
+  junc/.style={draw, fill=black, text=white, rectangle, rounded corners=1pt, minimum size=4.9mm, font=\bfseries\scriptsize, inner sep=0pt},
+  veh/.style={draw=green!45!black, fill=green!15, circle, minimum size=3.7mm, thick, inner sep=0pt, font=\tiny},
+  targetveh/.style={draw=green!45!black, fill=green!35, circle, minimum size=4.1mm, ultra thick, inner sep=0pt, font=\tiny\bfseries},
+  roadedge/.style={-{Latex[length=2.2mm]}, thick, black},
+  travedge/.style={-{Latex[length=1.25mm,width=1.0mm]}, semithick, dashed, orange!75!black, shorten <=1pt, shorten >=1.5pt},
+  interedge/.style={-{Latex[length=1.25mm,width=1.0mm]}, semithick, dotted, red!65!black, shorten <=1pt, shorten >=1.5pt},
+  note/.style={font=\scriptsize, align=left}
+}
+
+\begin{tikzpicture}[>=Latex]
+\newcommand{\drawbase}[1]{
+  \node[junc] (#1A) at (0,4.8) {A};
+  \node[junc] (#1B) at (4.8,4.8) {B};
+  \node[junc] (#1C) at (0,0) {C};
+  \node[junc] (#1D) at (4.8,0) {D};
+  \node[junc] (#1E) at (2.4,2.4) {E};
+
+  % Static road topology.
+  \draw[roadedge] (#1A) -- (#1B);
+  \draw[roadedge] (#1B) -- (#1D);
+  \draw[roadedge] (#1C) -- (#1D);
+  \draw[roadedge] (#1A) -- (#1C);
+  \draw[roadedge] (#1A) -- (#1E);
+  \draw[roadedge] (#1B) -- (#1E);
+  \draw[roadedge] (#1E) -- (#1C);
+  \draw[roadedge] (#1E) -- (#1D);
+}
+
+% --- Snapshot t ----------------------------------------------------------
+\begin{scope}
+  \node[note, font=\small\bfseries] at (2.4,5.55) {Snapshot $t$};
+  \drawbase{L}
+
+  % Three vehicles. Query vehicle v* and one vehicle ahead on A->E; one on B->E.
+  \node[targetveh] (Lvstar) at (0.55,4.05) {$v^\star$};
+  \node[veh] (Lu) at (1.45,3.15) {$u$};
+  \node[veh] (Lw) at (3.78,3.30) {$w$};
+
+  % Dynamic traversal and interaction edges.
+  \draw[travedge] (LA) to[bend right=15] (Lvstar);
+  \draw[interedge] (Lvstar) to[bend right=10] (Lu);
+  \draw[travedge] (Lu) to[bend right=15] (LE);
+  \draw[travedge] (LB) to[bend left=15] (Lw);
+  \draw[travedge] (Lw) to[bend left=15] (LE);
+
+  \node[note, anchor=north west] at (0,-0.65)
+    {Query vehicle on $A{\rightarrow}E$\\Route: $A{\rightarrow}E{\rightarrow}D$};
+\end{scope}
+
+% --- Snapshot t+1 --------------------------------------------------------
+\begin{scope}[xshift=7.0cm]
+  \node[note, font=\small\bfseries] at (2.4,5.55) {Snapshot $t+1$};
+  \drawbase{R}
+
+  % Same three vehicles after one step. Query vehicle has moved to E->D; w and u are on E->C.
+  \node[targetveh] (Rvstar) at (3.02,1.45) {$v^\star$};
+  \node[veh] (Rw) at (1.65,2.00) {$w$};
+  \node[veh] (Ru) at (0.95,1.30) {$u$};
+
+  % Dynamic traversal and interaction edges.
+  \draw[travedge] (RE) to[bend right=15] (Rvstar);
+  \draw[travedge] (Rvstar) to[bend right=15] (RD);
+  \draw[travedge] (RE) to[bend right=15] (Rw);
+  \draw[interedge] (Rw) to[bend right=10] (Ru);
+  \draw[travedge] (Ru) to[bend right=15] (RC);
+
+  \node[note, anchor=north west] at (0,-0.65)
+    {Query vehicle on $E{\rightarrow}D$\\Remaining route shrinks};
+\end{scope}
+
+% --- Shared legend -------------------------------------------------------
+\begin{scope}[yshift=-2.0cm]
+  \node[junc, scale=0.65] at (0,0) {};
+  \node[note, anchor=west] at (0.35,0) {Junction node};
+  \node[veh, scale=0.65] at (3.4,0) {};
+  \node[note, anchor=west] at (3.75,0) {Vehicle node};
+  \node[targetveh, scale=0.58] at (6.8,0) {};
+  \node[note, anchor=west] at (7.15,0) {Query vehicle};
+
+  \draw[roadedge] (0,-0.70) -- (0.7,-0.70);
+  \node[note, anchor=west] at (0.85,-0.70) {Road edge};
+  \draw[travedge] (3.4,-0.70) -- (4.1,-0.70);
+  \node[note, anchor=west] at (4.25,-0.70) {Traversal edge};
+  \draw[interedge] (6.8,-0.70) -- (7.5,-0.70);
+  \node[note, anchor=west] at (7.65,-0.70) {Interaction edge};
+\end{scope}
+\end{tikzpicture}

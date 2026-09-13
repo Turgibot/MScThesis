@@ -33,7 +33,7 @@ Road traffic is organized by a network. Vehicles cannot move arbitrarily in the 
 
 This matters for ETA because traffic effects are local but not isolated. A slowdown on one road segment affects the vehicles currently on it, vehicles approaching it, and sometimes neighboring or downstream segments. Sensor-based graph models exploit this idea for traffic forecasting, where graph neural networks propagate information across road or sensor topology~\cite{dcrnn2018,yu2018stgcn,wu2019graphwavenet}. However, ETA for a specific vehicle also needs the state of that vehicle and its route. A graph representation can combine both views: the road network describes where traffic can propagate, and vehicle-centered dynamic nodes describe who is currently moving through the network.
 
-In this thesis, the graph representation aligns the ETA task with the transportation system. It supports static road topology, time-varying road features, dynamic vehicle nodes, local relations, and route-specific context in one model-facing object.
+In this thesis, the graph representation aligns the ETA task with the transportation system. It provides static road topology, time-varying road features, dynamic vehicle nodes, local relations, and route-specific context to the model in one structured input.
 
 \subsection{Route Awareness}
 \label{sec:intro-route}
@@ -77,10 +77,10 @@ Simulation alone is not sufficient. A model that works only on synthetic traffic
 The thesis is organized around four research questions:
 
 \begin{enumerate}
-    \item Can ETA data from controlled simulation and real trajectories be expressed through a shared route-aware dynamic graph representation?
+    \item How can deep learning, and graph neural networks in particular, be used to formulate ETA prediction as a route-aware dynamic graph learning problem?
     \item Does explicit route awareness improve graph-native ETA prediction compared with graph variants that omit the remaining route?
     \item Does temporal road-state context improve ETA prediction, and does it complement route-aware dynamic graph features?
-    \item Can a graph-native route-aware model trained on Porto-G achieve accuracy comparable to strong trajectory-native baselines trained on the original trajectory-based Porto representation?
+    \item Using the same public Porto taxi source, can a route-aware graph model trained on the converted graph representation (Porto-G) remain competitive with strong trajectory-based ETA baseline models trained on the original GPS-trajectory representation (Porto-T)?
 \end{enumerate}
 
 \section{Contributions}
@@ -103,4 +103,4 @@ The dataset-generation and conversion software is supporting infrastructure. The
 \section{Thesis Structure}
 \label{sec:intro-structure}
 
-\Cref{sec2} presents the background and related work. \Cref{sec3} describes the graph representation, dataset construction, problem statement, and DSTRA-GNN model. \Cref{sec4} defines the experimental protocol, including datasets, splits, metrics, ablations, and baselines. \Cref{sec5} presents the results and analysis. \Cref{sec6} discusses the main findings and limitations. \Cref{sec7} concludes the thesis and outlines future work.
+\Cref{sec2} introduces the neural and graph-learning concepts required by the model and positions the related work. \Cref{sec3} describes the graph representation, dataset construction, problem statement, and DSTRA-GNN model. \Cref{sec4} defines the experimental protocol, including datasets, splits, metrics, ablations, and baselines. \Cref{sec5} presents the results and analysis. \Cref{sec6} discusses the main findings and limitations. \Cref{sec7} concludes the thesis and outlines future work.

@@ -1,0 +1,41 @@
+% TikZ: Fusion MLP
+\tikzset{blk/.style={draw, rounded corners=2pt, line width=0.6pt, align=center, inner sep=4pt, fill=black!2},
+ op/.style={blk, fill=blue!7}, fuse/.style={blk, fill=green!8},
+ note/.style={font=\scriptsize, align=center},
+ flow/.style={-{Latex[length=2.2mm]}, thick, blue!65!black}}
+
+\begin{tikzpicture}[font=\footnotesize\sffamily, >=Latex, node distance=8mm]
+\node[blk, minimum width=30mm] (z)
+  {vehicle vectors\\$\mathbf{Z}^v_t\in\mathbb{R}^{B_t\times128}$};
+
+\node[blk, below=8mm of z, minimum width=30mm] (q)
+  {route vectors\\$\mathbf{Q}_t\in\mathbb{R}^{B_t\times64}$};
+\node[blk, below=8mm of q, minimum width=30mm] (c)
+  {temporal context\\$\mathbf{c}_t\in\mathbb{R}^{128}$};
+\node[op, right=9mm of c, minimum width=27mm] (repeat)
+  {repeat for\\$B_t$ vehicles};
+\node[blk, right=9mm of repeat, minimum width=30mm] (cb)
+  {broadcast context\\$\mathbb{R}^{B_t\times128}$};
+
+\node[fuse, right=14mm of q, minimum width=32mm] (concat)
+  {concatenate\\$128+64+128=320$};
+\node[fuse, right=9mm of concat, minimum width=29mm] (lin1)
+  {linear\\$320\rightarrow256$};
+\node[fuse, right=9mm of lin1, minimum width=27mm] (post)
+  {GELU\\LayerNorm\\Dropout};
+\node[fuse, right=9mm of post, minimum width=29mm] (lin2)
+  {linear\\$256\rightarrow192$};
+\node[blk, right=9mm of lin2, minimum width=30mm] (out)
+  {fused vectors\\$\mathbf{U}_t\in\mathbb{R}^{B_t\times192}$};
+
+\draw[flow] (z.east) -| (concat.north);
+\draw[flow] (q) -- (concat);
+\draw[flow] (c) -- (repeat);
+\draw[flow] (repeat.east) -- (cb.west);
+\draw[flow] (cb.north) -- ++(0,0.35) -| (concat.south);
+\draw[flow] (concat) -- (lin1);
+\draw[flow] (lin1) -- (post);
+\draw[flow] (post) -- (lin2);
+\draw[flow] (lin2) -- (out);
+
+\end{tikzpicture}

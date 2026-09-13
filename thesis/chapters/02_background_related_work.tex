@@ -1,30 +1,184 @@
 \chapter{Background and Related Work}\label{sec2}
 
-This chapter positions the thesis within ETA prediction, traffic forecasting, routing, and route-aware graph learning. These areas are related, but they expose different information to a model. ETA prediction asks for the remaining travel time of a particular trip. Traffic forecasting often asks for future speed or flow on a network. Routing computes a path under a cost model. Production navigation systems combine these ingredients, but their data and models are usually not public.
+This chapter is organized around the path from general graph learning ideas to the ETA setting studied in the thesis. First, it introduces the neural and graph-learning concepts needed later: feed-forward transformations, graph message passing and attention, recurrent temporal aggregation, and discrete embeddings. Second, it explains how an ETA request can be expressed as a graph neural learning problem through a small route-based example. Third, it reviews ETA-related modeling work, from tabular and trajectory-native approaches to sensor-graph and route-aware production systems. Finally, it discusses datasets and benchmarks, and positions the thesis contribution relative to the preceding work.
 
-The related work is therefore organized around representation: tabular trip features, GPS trajectories, fixed-sensor graphs, route-aware production graphs, and simulation-based datasets. This organization makes clear which ingredients are available in each setting and which ingredients must be constructed for open route-aware graph ETA research.
+\section{Neural and Graph Learning Background}
+\label{sec:nn-background}
 
-\section{ETA Prediction Task and Evaluation}
+Route-aware ETA prediction combines several data structures. A road network is naturally a graph, the remaining route is a variable-length sequence of road segments, and recent traffic state is an ordered temporal signal. Neural representation learning provides tools for converting these inputs into fixed-dimensional vectors that can be optimized for a supervised prediction objective.
 
-ETA prediction estimates the remaining travel time of a vehicle at a given observation time. In trip-start evaluation, the observation time is the departure time and the target is the full trip duration. In en-route evaluation, the target is the remaining duration from the current position to the destination. Both settings depend on the same underlying quantity, but they differ in the amount of information available at prediction time.
+This section introduces the background concepts independently of the specific architecture used later. Feed-forward networks transform feature vectors into learned representations. Graph message passing and attention propagate information over network topology. GRUs summarize ordered temporal observations. Embeddings represent discrete road-edge identifiers without treating their numeric IDs as measurements. The exact dimensions, relations, and implementation choices used in this thesis are deferred to \Cref{sec:dstra-model}.
 
-Most ETA studies report scale-preserving errors such as mean absolute error (MAE) and root mean squared error (RMSE), usually in seconds. MAE is easy to interpret because it measures the average absolute timing error. RMSE penalizes large mistakes more strongly, which is useful when long delays are operationally important. Percentage metrics such as MAPE normalize by the true duration and can make performance easier to compare across trip lengths, but they become unstable for very short trips. For that reason, this thesis reports MAE and RMSE as primary metrics and treats MAPE as supporting context.
+\subsection{Feed-Forward Networks and Learned Representations}
+\label{sec:background-mlp}
 
-Evaluation protocols are especially important in ETA. A headline error number is affected by city scale, trip-duration range, train-test split, sampling interval, route availability, and whether the model predicts a trip at departure or repeatedly during travel. Results from different papers are therefore not always directly comparable. This thesis follows the SNCS protocol~\cite{tordjman2026sncs} by using shared splits and metrics inside each experimental setting, and by retraining baselines where comparison is possible.
+Feed-forward networks learn nonlinear transformations that convert observable features into representations useful for prediction. Their main role is to model interactions among input features and map information into the dimensions required by later model components.
 
-This also explains why representation is treated as a first-class issue throughout the thesis. Two models may both report ETA, but one may receive only origin, destination, and departure time, another may receive a GPS sequence, and another may receive a road graph with route state. These are different information settings. The related work is therefore compared by task, data representation, and reproducibility, not only by reported error.
+\begin{figure}[H]
+    \centering
+    \resizebox{0.88\linewidth}{!}{\input{figures/fig_background_mlp.tikz}}
+    \caption{Conceptual feed-forward neural network. Observable features are transformed through learned weighted connections and nonlinear hidden units into a learned representation and prediction. The displayed layer widths are illustrative.}
+    \label{fig:background-mlp}
+\end{figure}
 
-\section{Classical Pathfinding and Routing}
+A neural model begins from observable quantities arranged as a feature vector $\mathbf{x}\in\mathbb{R}^{d_{\mathrm{in}}}$. In this thesis, such quantities include vehicle speed and progress, junction properties, and road-state measurements. These correspond to the observable features on the left of Fig.~\ref{fig:background-mlp}. A basic feed-forward layer applies an affine transformation followed by a nonlinear activation:
+\begin{equation}
+    \mathbf{h}=\sigma(\mathbf{W}\mathbf{x}+\mathbf{b}),
+    \label{eq:background-affine}
+\end{equation}
+where $\mathbf{W}$ and $\mathbf{b}$ are learned parameters and $\sigma$ is an element-wise nonlinear function. The output $\mathbf{h}$ is a learned representation: its coordinates need not correspond to named physical quantities, but together they encode information useful for the prediction objective. The matrix $\mathbf{W}$ also changes the dimensionality of the input, allowing heterogeneous raw features to be projected into a common hidden space.
 
-Classical routing represents a road network as a graph $G=(V,E)$, where vertices represent junctions or locations and edges represent road segments. Given non-negative edge costs, Dijkstra's algorithm computes shortest paths exactly~\cite{dijkstra1959}. Bellman--Ford supports more general cost structures~\cite{bellman1958routing}, while bidirectional search improves practical efficiency by searching from both the source and target~\cite{pohl1971bi}.
+Stacking several such transformations forms a multilayer perceptron (MLP), represented by the successive columns in Fig.~\ref{fig:background-mlp}. Nonlinear activations are essential because a sequence of affine transformations alone would collapse into a single affine transformation. With nonlinearities, an MLP can model interactions such as the different implications of low speed on a short uncongested route and on a long route with high downstream occupancy. The hidden vectors are not predictions by themselves. They are intermediate descriptions optimized for the downstream task.
+
+Training adjusts the parameters to reduce a loss on a training split using gradient-based optimization. A validation split supports model selection and early stopping, while the held-out test split is reserved for final evaluation. Dropout and normalization can improve optimization and reduce sensitivity to individual hidden units or feature scales. The exact target transformation and objective used in this thesis are given later in \Cref{sec:loss}.
+
+In practical training, examples are processed in \emph{mini-batches}: small groups for which one parameter update is computed. One \emph{epoch} is one scheduled pass through the training examples, and the \emph{loss} is the scalar quantity that the optimizer seeks to reduce. These terms describe the optimization procedure, not additional model components.
+
+The forward pass evaluates the transformations from observed inputs to a prediction. During training, backpropagation applies the chain rule through these transformations to compute how each parameter affects the loss, and an optimizer updates the parameters in a direction that tends to reduce it. This process learns all representations jointly rather than fitting the graph, route, temporal, and prediction modules as independent hand-designed stages. Validation performance is monitored because a flexible network can reduce training error while becoming less accurate on unseen examples, a behavior known as overfitting.
+
+Feed-forward transformations are useful throughout route-aware ETA models: they project raw node and edge features, transform recurrent summaries, fuse information sources, and form regression outputs. Their role is not to replace graph, route, or temporal structure. Rather, they transform representations obtained from those structures into spaces in which the ETA objective can be learned.
+
+\subsection{Message Passing and Graph Attention}
+\label{sec:background-message-passing}
+
+Message passing allows each graph node to combine its own state with information received through incoming connections. Graph attention adds the ability to learn how strongly each permitted message should contribute to the updated node representation.
+
+\begin{figure}[H]
+    \centering
+    \resizebox{0.88\linewidth}{!}{\input{figures/fig_background_attention.tikz}}
+    \caption{Conceptual message passing with attention. Connected nodes send messages to target node $v$ with learned normalized weights $\alpha_{uv}$. Aggregation and update combine this incoming information with the node's own state to form an updated representation $v'$.}
+    \label{fig:background-attention}
+\end{figure}
+
+A graph is written as $G=(V,E)$, with nodes $v\in V$ and directed edges $(u,v)\in E$. Each node begins with an observed feature vector $\mathbf{h}^{(0)}_v=\mathbf{x}_v$, and an edge may have attributes $\mathbf{e}_{uv}$. The nodes directly connected to a node $v$ are called its graph neighborhood, denoted $\mathcal{N}(v)$. In Fig.~\ref{fig:background-attention}, this neighborhood contains $u_1$, $u_2$, and $u_3$. Unlike a table whose rows are processed independently, a graph model updates a node using information from these connected nodes. A generic message-passing layer~\cite{gilmer2017mpnn} can be expressed as
+\begin{align}
+    \mathbf{m}^{(\ell)}_{u\rightarrow v}
+    &=\phi^{(\ell)}\!\left(\mathbf{h}^{(\ell)}_u,
+      \mathbf{h}^{(\ell)}_v,\mathbf{e}_{uv}\right),\\
+    \mathbf{m}^{(\ell)}_v
+    &=\operatorname{AGG}\!\left(
+      \left\{\mathbf{m}^{(\ell)}_{u\rightarrow v}:u\in\mathcal{N}(v)\right\}\right),\\
+    \mathbf{h}^{(\ell+1)}_v
+    &=\psi^{(\ell)}\!\left(\mathbf{h}^{(\ell)}_v,
+      \mathbf{m}^{(\ell)}_v\right).
+    \label{eq:background-message-passing}
+\end{align}
+The message function $\phi$ determines what a neighbor sends, as illustrated by the three incoming arrows in Fig.~\ref{fig:background-attention}. The aggregation operator combines a variable number of incoming messages, and $\psi$ updates the receiving node. These two stages appear as the aggregation and node-update boxes in the figure. Aggregation is commonly a sum, mean, maximum, or learned weighted sum. It must not depend on an arbitrary ordering of neighbors.
+
+This order invariance is distinct from ignoring graph direction. Reordering incoming neighbors should not change the result, but reversing a directed edge changes which node sends a message to which receiver. Self-information is normally retained through the update function, a residual connection, or an explicit self-loop. A node representation can therefore combine its own observed state with neighborhood evidence instead of being replaced by a neighborhood average.
+
+After one layer, a node can contain information from its immediate incoming neighborhood. Stacking layers permits information to travel over a larger local region, subject to edge direction and relation type. This is important for road networks because topology constrains which interactions are meaningful: two vehicles that are geographically close but separated by an inaccessible road need not exchange information. Edge attributes can further distinguish otherwise similar connections, for example by road length, speed limit, or observed traffic state.
+
+Traffic graphs may contain more than the static road topology. Vehicle-to-road and vehicle-to-vehicle relations can be represented as additional directed edges, allowing a graph model to propagate information between infrastructure and the vehicles currently using it. The exact relation construction used in this thesis is specified later in \Cref{sec:dynamic-graph}, and the corresponding graph encoder is described in \Cref{sec:graph-encoder}.
+
+A Graph Attention Network (GAT) replaces an equally weighted reduction of incoming messages with learned contributions. The unequal arrow widths in Fig.~\ref{fig:background-attention} illustrate that connected nodes can receive different learned weights. In simplified form, a GAT layer updates node $v$ as
+\begin{equation}
+    \mathbf{h}'_v=\sigma\!\left(
+    \sum_{u\in\mathcal{N}(v)}\alpha_{uv}\mathbf{W}\mathbf{h}_u
+    \right),
+    \label{eq:background-attention}
+\end{equation}
+where the normalized coefficient $\alpha_{uv}$ is computed from the learned representations of the connected nodes. The labels $\alpha_{u_1v}$, $\alpha_{u_2v}$, and $\alpha_{u_3v}$ in Fig.~\ref{fig:background-attention} represent these coefficients. Thus, different neighbors can contribute unequally. Edge-aware variants can also condition the score or message on $\mathbf{e}_{uv}$. Multi-head attention learns several aggregation channels in parallel and then concatenates or combines their outputs~\cite{velickovic2018gat}.
+
+GATv2 is a later variant of graph attention that addresses limitations in the original attention scoring function~\cite{brody2022gatv2}. Its detailed use in this thesis is described in \Cref{sec:graph-encoder}.
+
+Attention coefficients are internal learned weights, not direct causal explanations. A high coefficient indicates a strong contribution within a particular layer, head, and input, but later transformations and alternative paths through the graph also affect the prediction. Attention is used here as a flexible aggregation mechanism. Interpreting it as evidence that one road or vehicle caused a particular ETA would require a separate analysis beyond the model definition.
+
+A vehicle node may begin with features describing speed, acceleration, progress, and current position. After message passing, its vector can also reflect information arriving along its incoming edges and its own self-loop. Whether another node contributes depends on the direction of the connecting edge. A directed edge sends information from its source to its destination, not in the reverse direction. The resulting coordinates should not be interpreted individually as manually defined traffic indicators. They are jointly learned features optimized to support ETA prediction.
+
+\subsection{Temporal Sequence Modeling with GRUs}
+\label{sec:background-gru}
+
+A Gated Recurrent Unit (GRU) summarizes an ordered sequence in a fixed-dimensional hidden state. Its main contribution is to retain useful earlier information while allowing new observations to change the summary, which makes it suitable for representing evolving traffic conditions.
+
+\begin{figure}[H]
+    \centering
+    \subfloat[One GRU step.\label{fig:background-gru-cell}]{%
+        \resizebox{0.94\linewidth}{!}{\input{figures/fig_background_gru_cell.tikz}}}\par\vspace{3mm}
+    \subfloat[A chain of GRU steps followed by road-edge pooling.\label{fig:background-gru-chain}]{%
+        \resizebox{0.94\linewidth}{!}{\input{figures/fig_background_gru.tikz}}}
+    \caption{GRU operation and temporal aggregation. The upper part shows how one GRU step combines the current observation and previous hidden state. The lower part shows repeated GRU steps over one road edge and the subsequent pooling of all road-edge summaries into a graph-level temporal context.}
+    \label{fig:background-gru}
+\end{figure}
+
+An ordered sequence is written $\mathbf{x}_1,\mathbf{x}_2,\ldots,\mathbf{x}_T$. The upper part of Fig.~\ref{fig:background-gru} illustrates one step. At step $t$, the GRU receives the current observation $\mathbf{x}_t$ and the previous hidden state $\mathbf{h}_{t-1}$. It produces a new hidden state $\mathbf{h}_t$, which is passed to the next step:
+\begin{equation}
+    \mathbf{h}_t=f_{\mathrm{GRU}}(\mathbf{x}_t,\mathbf{h}_{t-1}).
+    \label{eq:background-gru}
+\end{equation}
+The hidden state carries a learned summary of earlier observations. As the upper diagram shows, both gates are computed from the current observation and the previous hidden state. The reset gate controls how strongly the previous state contributes when the candidate state is formed. The update gate controls the balance between retained information and the candidate state. Their learned combination produces $\mathbf{h}_t$~\cite{cho2014gru}. Repeating this operation allows the final hidden state to represent recent evolution without concatenating all observations into one increasingly large vector. The gates do not impose a particular traffic rule. The model learns from the training examples what information should be retained or updated.
+
+Sequence order matters in traffic. The same current speed can follow stable free flow, a gradual slowdown, or recovery from congestion. A final snapshot reports the current value, whereas a short history provides evidence about its direction of change. The recurrent summary is learned for the ETA objective rather than being restricted to a manually chosen trend statistic.
+
+In the methodology developed later, the GRU does not process a sequence of complete graphs and does not track an individual vehicle through time. Vehicle nodes are transient as trips begin and end. Road edges, by contrast, persist across a window and can be aligned reliably. The lower part of Fig.~\ref{fig:background-gru} shows how a temporal branch can process the ordered observations for one persistent road edge through a chain of GRU steps. The resulting edge-level summaries are projected and mean-pooled into one graph-level temporal context vector.
+
+This context summarizes observed recent history. It is not an explicit forecast of future traffic. It is also shared by all vehicles in the final snapshot. Vehicle-specific information is supplied separately by the final graph representation and remaining-route representation. The temporal branch therefore contributes evidence about recent network evolution, not a hidden trajectory of the target vehicle.
+
+\subsection{Route Encoding with Embeddings and Mean Pooling}
+\label{sec:background-route-embedding}
+
+A route encoder converts a variable-length remaining route into a fixed-dimensional representation of the vehicle's path intent. The implementation used later has two operations. It first maps each remaining road-edge identifier to a learned embedding and then mean-pools those embeddings into one route vector.
+
+Road-edge identifiers are categorical labels, not ordered numerical measurements. Treating edge ID 200 as numerically twice edge ID 100 would have no meaningful interpretation. A learned embedding table instead assigns every edge ID a trainable vector:
+\begin{equation}
+    \mathbf{E}\in\mathbb{R}^{|\mathcal{V}_E|\times d_r},
+    \qquad
+    \mathbf{z}_{e_i}=\mathbf{E}[e_i],
+    \label{eq:background-embedding}
+\end{equation}
+where $|\mathcal{V}_E|$ is the dataset-specific road-edge vocabulary size and $d_r$ is the embedding dimension. This lookup is the first operation of the route encoder. The embedding vectors are optimized jointly with the ETA objective, so edges that play similar predictive roles may acquire useful related representations even though the identifiers themselves contain no geometry.
+
+For a remaining route $R_v=[e_1,\ldots,e_{L_v}]$, the second operation mean-pools the edge embeddings:
+\begin{equation}
+    \mathbf{r}_v=\frac{1}{L_v}\sum_{i=1}^{L_v}\mathbf{z}_{e_i}.
+    \label{eq:background-route-pooling}
+\end{equation}
+The resulting $\mathbf{r}_v$ is the route encoder's fixed-dimensional output. It provides the fusion module with a compact summary of which edges remain relevant to the trip and supports efficient, stable computation across routes of different lengths.
+
+The route encoder serves a different purpose from the graph encoder. Route embeddings represent edge identities as they appear in the vehicle's remaining route, whereas the graph encoder observes attributes such as length, speed limit, and current traffic state. Joint training lets the fusion module use both views. An edge can therefore contribute as part of the target's intended path and as part of the observed traffic network without treating its arbitrary integer ID as a measurement.
+
+SUMO and Porto-G have different road networks and therefore use separate edge vocabularies and embedding tables. They nevertheless provide the same type of input to a route-aware graph model after dataset preparation. \Cref{sec:dynamic-graph} defines the exact route-suffix convention used in this thesis.
+
+\section{Mapping ETA Prediction to Graph Neural Learning}
+\label{sec:eta-gnn-mapping}
+
+In a graph-based ETA formulation, an ETA request is represented as a supervised prediction over a structured road-network state. This representation keeps the vehicle, road topology, route context, and recent traffic observations connected within the same model input. The purpose of this section is to connect the background components above to the ETA setting through one small example.
+
+Consider the five-junction network in Fig.~\ref{fig:eta-mapping-snapshots}. Junctions $A$, $B$, $C$, and $D$ form a square, and junction $E$ is a central connector. The query vehicle $v^\star$ follows the route $A\rightarrow E\rightarrow D$. At snapshot $t$, it is on road edge $A\rightarrow E$. At the next snapshot, $t+1$, it has moved onto $E\rightarrow D$. Two additional vehicles, $u$ and $w$, illustrate that the graph may contain other active vehicles besides the vehicle for which ETA is requested.
+
+\begin{figure}[t]
+    \centering
+    \resizebox{0.95\linewidth}{!}{\input{figures/fig_eta_mapping_snapshots.tikz}}
+    \caption{Two consecutive snapshots for mapping ETA prediction to graph neural learning. Junction nodes and static road edges define the persistent city network. Vehicle nodes and dynamic traversal/interaction edges change between snapshots. The query vehicle $v^\star$ follows route $A\rightarrow E\rightarrow D$, moving from $A\rightarrow E$ at snapshot $t$ to $E\rightarrow D$ at snapshot $t+1$.}
+    \label{fig:eta-mapping-snapshots}
+\end{figure}
+
+\textbf{Graph encoder.} The road network provides the static graph: junctions are nodes, and directed road segments are edges. At each snapshot, active vehicles are added as dynamic nodes. Traversal edges attach vehicle chains to the road segment endpoints, and interaction edges connect consecutive vehicles on the same segment. A graph encoder applies message passing or graph attention over this snapshot graph. The result is a learned embedding for each node, including a query-vehicle embedding that combines the query vehicle's own features with information arriving through the allowed graph edges.
+
+\textbf{Route encoder.} The query vehicle's planned path is represented as a sequence of road-edge identifiers. In the example, the full route is $[A\rightarrow E,E\rightarrow D]$. Because the current edge is already represented by the graph snapshot, the remaining-route suffix excludes it. Thus, at snapshot $t$, the route suffix is $[E\rightarrow D]$; after the query vehicle enters $E\rightarrow D$, the suffix becomes empty. A route encoder maps these edge identifiers to embeddings and pools them into a route vector. This vector tells the model which downstream road segments are relevant to the query vehicle.
+
+\textbf{Temporal GRU.} Consecutive snapshots show that the traffic state changes over time. For example, occupancy or average speed on $A\rightarrow E$ and $E\rightarrow D$ may change as vehicles move through the network. The temporal branch uses a GRU to summarize aligned road-edge feature histories, such as speed, density, demand, or occupancy over recent snapshots. The GRU is therefore not tracking the query vehicle as an individual trajectory; it summarizes how persistent road-edge traffic conditions evolve before the ETA prediction is made.
+
+\textbf{Fusion and ETA prediction.} The model can then combine three learned representations: the query vehicle's graph embedding from the current snapshot, the route embedding for the remaining path, and the temporal embedding summarizing recent traffic evolution. A prediction head maps this fused representation to the query vehicle's remaining travel time. The ETA label itself is not an input to the graph. It is the future supervised value observed after the vehicle completes the trip.
+
+This mapping clarifies how the background components are used. GNN/GAT layers encode the current graph state, the route encoder represents path intent, the GRU summarizes temporal road-state changes, and the final predictor estimates the remaining time. Routing computes or supplies a path, while ETA prediction estimates how long the vehicle will actually take on that path under changing traffic.
+
+\section{Related Work on ETA Prediction}
+\label{sec:eta-related-work}
+
+\subsection{Classical Pathfinding and Routing}
+
+Classical routing represents a road network as a graph $G=(V,E)$, where vertices represent junctions or locations and edges represent road segments. When all edge costs are non-negative, Dijkstra's algorithm finds the minimum-cost path from a source to every reachable node~\cite{dijkstra1959}. Bellman--Ford supports more general cost structures~\cite{bellman1958routing}, while bidirectional search improves practical efficiency by searching from both the source and target~\cite{pohl1971bi}.
 
 Large-scale navigation requires additional speedups. A*/ALT landmarks guide search with admissible heuristics~\cite{goldberg2005}. Contraction Hierarchies preprocess the graph so shortest-path queries can be answered very quickly~\cite{geisberger2008}. Customizable Route Planning separates metric-independent preprocessing from metric customization, which helps when travel-time weights change~\cite{delling2011}. These methods are central to routing systems because they make path queries scalable.
 
 Routing, however, is not the same as ETA prediction. A route planner computes a path under an edge-cost model. ETA prediction estimates how long a vehicle will actually take, given uncertain and evolving traffic. Static edge weights, such as length divided by speed limit, are useful approximations, but they do not directly model congestion buildup, vehicle interactions, or recent traffic history. Dynamic routing can update edge costs from traffic observations, yet the prediction still depends on the quality and granularity of the underlying traffic model.
 
-Our earlier Smart Simulative Route framework~\cite{SmartSimulativeRoute2025} moved in this route-aware direction. It represented the road network explicitly and evaluated routes by anticipating future congestion along candidate paths. This established the motivation for route-specific traffic reasoning, but it remained a heuristic simulation framework rather than a learned spatio-temporal graph model. DSTRA-GNN extends the same route-awareness intuition into a data-driven setting: the route is not only used to choose a path, it becomes part of the model input for ETA prediction.
+Our earlier Smart Simulative Route framework~\cite{SmartSimulativeRoute2025} moved in this route-aware direction. It represented the road network explicitly and evaluated routes by anticipating future congestion along candidate paths. This established the motivation for route-specific traffic reasoning, but it remained a heuristic simulation framework rather than a learned spatio-temporal graph model. A learned route-aware ETA model extends the same intuition into a data-driven setting: the route is not only used to choose a path, it becomes part of the model input for ETA prediction.
 
-\section{Tabular and Historical ETA Models}
+The distinction also affects what can be learned from data. In classical routing, an edge cost is normally interpreted directly as distance, expected traversal time, or another additive quantity. The cost of a path is then obtained by summing its edge costs, and the optimization procedure selects the path with the smallest total. A learned ETA model need not assume that delays are additive or independent in this simple form. It can represent interactions between current vehicle state, recent network conditions, and the particular collection of edges still ahead. For example, two routes of equal nominal length may have different ETAs because one passes through a corridor whose congestion is building, while the other remains in stable flow.
+
+\subsection{Tabular and Historical ETA Models}
 
 A common ETA baseline is to reduce each trip to a compact table of features. These may include origin, destination, departure time, weekday, distance, route length, historical average speed, or aggregate traffic features. Linear regression, historical averages, and gradient-boosted trees are attractive because they are simple, fast, and often surprisingly strong when the features are well engineered.
 
@@ -32,7 +186,9 @@ Gradient-boosted decision trees such as XGBoost~\cite{chen2016xgboost} have been
 
 The limitation is representational rather than methodological. A tabular trip row usually does not expose the road network topology, the vehicle's remaining route as an ordered sequence of road segments, or the current interactions among nearby vehicles. It may encode a route summary such as total distance, but it cannot easily distinguish two trips with similar aggregate features that diverge through different congested corridors. For this thesis, tabular methods are therefore treated as useful baselines rather than as direct competitors to graph-native route-aware modeling.
 
-\section{Trajectory-Native ETA Models}\label{sec:rw-no-graph}
+This compression into one row has both advantages and costs. It keeps training and inference inexpensive, makes feature auditing comparatively straightforward, and permits models to exploit strong recurring patterns such as weekday rush hours or systematic origin--destination effects. It can also be robust when detailed network observations are missing. However, the quality of the prediction becomes closely tied to the chosen aggregation. A historical mean speed summarizes past trips but cannot indicate whether congestion is currently forming on one specific downstream edge. Similarly, total route length records trip scale but removes the identity and arrangement of the road segments that produce that length.
+
+\subsection{Trajectory-Native ETA Models}\label{sec:rw-no-graph}
 
 Trajectory-native models learn from GPS traces or trajectory-derived sequences. This representation is natural for public taxi datasets because the raw data usually contains vehicle positions sampled over time. It avoids requiring a road graph or a planned route, and it can learn spatial and temporal patterns directly from observed movement.
 
@@ -42,7 +198,9 @@ These models are important because they show the strength of trajectory informat
 
 At the same time, trajectory-native models usually infer route information implicitly from observed GPS samples. They do not receive the planned route as an explicit input in the same way a navigation system would. This distinction is central to the thesis. A realized trace is valuable, but it is not identical to the forward-looking route context available when a system has computed or selected a route. Porto-G is introduced later as a bridge between these worlds: it starts from public Porto trajectories, reconstructs route structure, and expresses trips in a graph representation that can support route-aware ETA modeling.
 
-\section{Sensor-Based Traffic Forecasting}
+The information boundary is especially important for en-route prediction. A partial trajectory describes where the vehicle has already traveled, but several legal continuations may remain possible from its current position. If the intended route is unavailable, a model must infer that continuation from destination information, historical behavior, or the geometry of the observed prefix. An explicit remaining route removes this ambiguity and allows downstream conditions to be associated with the vehicle before those road segments appear in its realized trace. This is closer to the information available after a navigation service has calculated a route.
+
+\subsection{Sensor-Based Traffic Forecasting}
 
 Another major line of work uses fixed sensors or road links observed over time. In this setting, the task is usually to forecast future speed or flow at sensor locations, not to predict the arrival time of an individual vehicle. The data is naturally temporal and often network-wide, but it typically lacks individual trip identity, vehicle routes, and destinations.
 
@@ -50,7 +208,9 @@ STANN~\cite{stann2019}, for example, applies spatial and temporal attention over
 
 Sensor-based work helps motivate the temporal side of this thesis. It shows that traffic state evolves over time and that recent observations improve prediction. The missing piece for vehicle-level ETA is route-conditioned personalization. A sensor forecast may indicate that a road segment will slow down, but an ETA model must determine whether that segment lies on the vehicle's remaining path and how much of the trip is affected.
 
-\section{Graph-Based, Route-Agnostic Traffic Models}\label{sec:rw-graph-no-route}
+There is also a difference in the prediction unit. A sensor forecaster commonly emits one future value per fixed location and forecast horizon. The same physical sensor persists from one time step to the next, making its temporal sequence naturally aligned. A vehicle-level ETA system instead emits one value per active vehicle, while vehicles enter and leave the network and have different destinations and remaining distances. Directly applying a sensor model would therefore leave unresolved how to associate a network forecast with each transient vehicle and its route.
+
+\subsection{Graph-Based, Route-Agnostic Traffic Models}\label{sec:rw-graph-no-route}
 
 Graph neural networks provide a natural representation for traffic because roads and sensors are connected by topology. Instead of treating every sensor independently, graph-based models propagate information along physical or learned relationships. This is particularly useful when congestion on one segment affects neighboring or downstream segments.
 
@@ -60,11 +220,17 @@ These methods are graph-based and temporal, which makes them close in spirit to 
 
 This distinction is not a weakness of those models. It reflects a different data regime. Public sensor benchmarks are well suited to road-level forecasting because they offer stable time series over fixed locations. They are less suited to studying planned-route ETA because no individual trip or route appears in the data. This thesis borrows the graph-temporal insight from this literature, then applies it to a representation that includes vehicles and remaining routes.
 
-\section{Route-Aware Graph ETA in Production Systems}\label{sec:rw-graph-route}
+The graph itself also plays a different role across these settings. In a fixed-sensor model, nodes typically correspond to sensors or road segments, and adjacency expresses physical proximity, traffic diffusion, or a learned statistical dependency. Predictions remain attached to those same persistent entities. In the vehicle-centered formulation of this thesis, the graph combines persistent junctions and road edges with transient vehicle nodes. Its connectivity changes as vehicles move, so message passing describes both stable road topology and the traffic participants present at the prediction time.
+
+Route awareness adds another conditioning variable that a network-wide forecast does not require. A road segment may be important to one vehicle and irrelevant to another vehicle in the same snapshot. Pooling an entire graph into one indiscriminate representation can obscure this distinction. DSTRA-GNN therefore combines a vehicle-specific graph representation with an explicit remaining-route representation and a shared temporal context. The resulting task is related to spatio-temporal forecasting, but its output and conditioning structure are different enough that sensor-forecast metrics cannot be transferred directly as ETA comparisons.
+
+\subsection{Route-Aware Graph ETA in Production Systems}\label{sec:rw-graph-route}
 
 Production navigation systems have access to richer data than most open benchmarks. They can combine map topology, live traffic observations, user route requests, historical traffic, and feedback from many vehicles. This makes them the clearest evidence that graph structure and route context are useful together.
 
 Google Maps predicts ETA with a graph neural network over the road network and each driver's requested route~\cite{derrowpinion2021googlemaps}. The system demonstrates that route-aware graph learning can operate at global production scale, although the model and the underlying route data are not public. Baidu's ConSTGAT~\cite{constgat2020} targets per-route ETA using road-segment graphs, spatio-temporal graph attention, and route-context pooling over requested routes. DuETA~\cite{dueta2023} extends this direction by modeling congestion propagation through both route-aware graph structure and a congestion-sensitive graph linking road segments with correlated traffic patterns. It reports MAEs of 178.4\,s in Beijing, 155.9\,s in Shanghai, and 171.4\,s in Tianjin, with stronger relative gains on longer routes in online testing.
+
+Waze provides another relevant production example. A public technical account describes its Smartsum model as an LSTM-based system that predicts crossing times for the ordered road segments of a candidate route and sums them to obtain the ETA. Its inputs include real-time and historical crossing times, road attributes, temporal context, and other trip-level signals~\cite{sasson2023wazeeta}. To the best of our knowledge, Waze has not published a peer-reviewed description of its complete production ETA algorithm. The full implementation, training data, and evaluation protocol remain proprietary. The disclosed account therefore demonstrates industrial relevance but does not provide a reproducible experimental baseline.
 
 The common idea in these systems is that route context changes the meaning of traffic context. Congestion on a nearby road is not equally relevant to every vehicle in the area. It matters most when that road lies on the requested route, or when it influences roads that lie on that route. This thesis follows that idea in an open setting, using explicit remaining-route state rather than relying only on spatial proximity.
 
@@ -72,7 +238,14 @@ These systems are highly relevant to the thesis because they combine the ingredi
 
 The main limitation for academic research is reproducibility. The data is proprietary, the trained systems are not released, and the exact operating conditions differ from public taxi or sensor datasets. This thesis therefore does not attempt to compare directly with production numbers. Instead, it asks whether a public, reproducible graph-based route-aware setting can be constructed, and whether a model trained in that setting can show the same qualitative value of route and temporal context.
 
-\section{Simulation and Public Dataset Construction}
+Production descriptions also illustrate that there is no single canonical way to represent a route. A system may predict and sum per-segment crossing times, pool route context into a trip representation, or propagate information over a route-conditioned graph. These choices trade off computational cost, sensitivity to route order, and the ability to model interactions between segments. They share the requirement that the requested path be connected to current or historical traffic evidence. The comparatively simple mean-pooled edge embedding used in this thesis is one reproducible point in that design space; it exposes route identity while keeping the model and its ablations tractable.
+
+Operational systems must additionally handle conditions that public benchmarks often omit, including rapid map changes, sparse observations, route deviations, and strict latency constraints. These concerns explain why reported production success does not by itself establish performance in an open experimental setting. The contribution sought here is narrower and auditable: a shared data schema, explicit architectural variants, chronological splits, and seconds-space evaluation on both simulated and real-trajectory-derived graphs. This permits the value of route and temporal inputs to be tested without claiming equivalence to a proprietary navigation service.
+
+\section{Datasets, Benchmarks, and Thesis Positioning}
+\label{sec:datasets-benchmarks-positioning}
+
+\subsection{Simulation and Public Dataset Construction}
 
 The dataset question is inseparable from the modeling question. To train a route-aware dynamic graph ETA model, the data must contain a road graph, vehicle states, route context, temporal snapshots, and ETA labels. Few public datasets provide all of these together.
 
@@ -84,13 +257,19 @@ Public trajectory datasets provide the complementary side. The Porto taxi datase
 
 Map matching is commonly formulated as the problem of inferring a road-network path from a sequence of noisy GPS observations~\cite{quddus2007mapmatching}. Existing approaches range from point-wise nearest-road matching to sequence-aware methods, including Hidden Markov Model-based and routing-constrained approaches~\cite{newson2009hmm,lou2009mapmatching}. For Porto-G, we use a routing-constrained conversion procedure tailored to the dataset-generation pipeline: candidate road-network paths are generated using A$^\ast$ search and scored against the recorded GPS trajectory, as described in Sect.~\ref{sec:porto-conversion} and Appendix~\ref{app:route-matching}.
 
+Dataset construction determines more than file format. It defines which information is observable at prediction time, how labels are aligned with inputs, and which trips survive preprocessing. A simulator can expose exact positions, planned routes, departure and arrival times, and complete network state at a common sampling interval. This makes controlled removal of graph relations, route context, or temporal history possible. The same completeness can also make the task artificially clean: simulated driving behavior, demand patterns, and network geometry depend on configuration choices and cannot capture every source of variation in a real city.
+
+Real trajectory conversion reverses these strengths and weaknesses. The trips reflect actual movement, but their GPS samples reveal only an incomplete and noisy view of that movement. Map matching must choose a legal network path consistent with the samples, and some trajectories cannot be converted reliably. Conversion failure can alter the evaluated population if difficult, long, sparse, or geometrically unusual trips are removed disproportionately. A graph dataset derived from trajectories therefore requires validation not only of individual matched routes but also of the aggregate population retained after conversion.
+
+Using the same graph schema for SUMO and Porto-G creates a controlled cross-domain comparison at the representation level. It does not imply that the domains are statistically identical. SUMO offers dense, synchronized observations and known routes; Porto-G contains reconstructed routes, sparse taxi coverage, and real-world sampling noise. Keeping the model interface fixed while documenting these differences makes it possible to ask whether the representation remains useful when its inputs are obtained through a less controlled process.
+
 Together, SUMO and Porto-G serve different roles. SUMO provides complete observability and controlled ablations. Porto-G tests whether the same representation remains learnable on real trajectories with map-matching noise and real trip behavior.
 
-\section{Summary and Positioning}
+\subsection{Positioning of DSTRA-GNN}
 
-Across the literature, the needed ingredients appear in different places. Trajectory-native ETA models provide public vehicle-level trips but usually not explicit route-aware graph state. Sensor and graph forecasting models provide temporal graph structure but usually not individual routes or vehicle-level ETA labels. Production systems combine road graphs and routes, but their data and implementations are not reproducible. Route-aware simulation work motivates route-specific reasoning, but by itself does not provide a learned dynamic graph model evaluated on both simulation and real trajectories.
+This chapter first introduced the representation-learning components used by DSTRA-GNN and then examined how ETA and traffic systems organize their inputs. Across the literature, the needed ingredients appear in different places. Trajectory-native ETA models provide public vehicle-level trips but usually not explicit route-aware graph state. Sensor and graph forecasting models provide temporal graph structure but usually not individual routes or vehicle-level ETA labels. Production systems combine road graphs and routes, but their data and implementations are not reproducible. Route-aware simulation work motivates route-specific reasoning, but by itself does not provide a learned dynamic graph model evaluated on both simulation and real trajectories.
 
-This thesis studies the intersection of these settings: vehicle-level ETA with graph topology, dynamic vehicle state, route context, temporal history, and reproducible evaluation. Table~\ref{tab:related_work_comparison} summarizes this positioning across the systems discussed in the chapter.
+This thesis studies the intersection of these settings: vehicle-level ETA with graph topology, dynamic vehicle state, route context, temporal history, and reproducible evaluation. Table~\ref{tab:related_work_comparison} summarizes this positioning across the systems discussed in the chapter. \Cref{sec3} instantiates the background concepts in a shared vehicle-centered representation for route-aware temporal ETA prediction.
 
 \begin{table}[t]
     \centering
