@@ -1,0 +1,36 @@
+# LaTeX intermediates (keep compiled thesis/main.pdf tracked)
+*.aux
+*.bbl
+*.blg
+*.lof
+*.log
+*.lot
+*.out
+*.toc
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+*.xdv
+*.nav
+*.snm
+*.vrb
+
+# Local thesis snapshots
+thesis/DSTRA_GNN_for_ETA_Prediction_Thesis_Guy_Tordjman.e*.pdf
+thesis/DSTRA_GNN_for_ETA_Prediction_Thesis_Guy_Tordjman.v*.pdf
+
+# Scratch notes
+thesis/tmp.md
+thesis/thesis_background_and_running_example_revision_plan.md
+
+# Meeting, tutorial, and Q&A working files
+thesis/meeting_ch2_nn_explanation_slides.*
+thesis/q_and_a.pdf
+thesis/tutorial_dstra_gnn_eta_components*
+thesis/tutorial_professor_q_and_a.*
+
+# Unused local figure
+thesis/figures/fig_background_moe.tikz
+
+# Local defense slides
+*.pptx
