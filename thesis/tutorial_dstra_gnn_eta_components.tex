@@ -1,0 +1,2023 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2.4cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{microtype}
+\usepackage{setspace}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, fit, shapes.multipart, calc, backgrounds, matrix}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{etoolbox}
+\usepackage[hidelinks]{hyperref}
+
+\onehalfspacing
+\graphicspath{{figures/}}
+
+\title{A Layered Tutorial on DSTRA-GNN for ETA Prediction}
+\author{Guy Tordjman}
+\date{August 2026}
+
+\newcommand{\vect}[1]{\mathbf{#1}}
+\newcommand{\R}{\mathbb{R}}
+\pretocmd{\section}{\clearpage}{}{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This tutorial explains the neural components used in a route-aware dynamic graph model for estimated-time-of-arrival (ETA) prediction. It is written for readers who know the transportation problem but do not necessarily have prior background in neural networks. The explanation is layered: it begins with the ETA motivation, then presents the complete model at a high level, introduces a toy road-network example, and finally breaks down the graph encoder, route encoder, temporal GRU, fusion module, and Mixture-of-Experts prediction head. Each component is explained by its role, input origin and shape, internal operation, output shape, and contribution to ETA prediction.
+\end{abstract}
+
+\section{Why ETA Prediction Needs Structured Learning}
+
+ETA prediction asks how much travel time remains for a vehicle at a given observation time. This is not only a question of distance. The same distance can produce different travel times depending on road topology, traffic conditions, route choice, time of day, and recent congestion dynamics.
+
+A simple feature table can describe some of these factors, for example current speed, route length, or departure hour. However, a road system is naturally structured. Junctions connect roads, vehicles occupy road segments, congestion propagates along allowed travel directions, and the same nearby traffic can matter differently depending on the route that a vehicle will follow. A route-aware graph model keeps these relations explicit.
+
+Deep neural networks are useful here because they learn representations from heterogeneous inputs. Instead of manually deciding one fixed formula for combining vehicle speed, road state, route context, and recent traffic history, the model learns transformations that make these signals useful for ETA prediction. Graph neural networks add an additional advantage: they let the model process information according to the road-network structure.
+
+\section{The Complete Model at a High Level}
+
+Figure~\ref{fig:tutorial-full-model} shows the full DSTRA-GNN prediction pipeline. It can be read as four cooperating parts.
+
+\begin{figure}[t]
+    \centering
+    \resizebox{\linewidth}{!}{\input{figures/fig_temporal_moe_eta.tikz}}
+    \caption{High-level DSTRA-GNN architecture. The model combines current graph context, route intent, temporal road-state context, and a prediction head.}
+    \label{fig:tutorial-full-model}
+\end{figure}
+
+\begin{enumerate}
+    \item \textbf{Spatial-topological branch.} The graph encoder reads the final traffic snapshot. It represents junctions, roads, vehicles, and dynamic edges in the current road-network state.
+    \item \textbf{Route-awareness branch.} The route encoder reads the query vehicle's remaining route. It gives the model explicit information about which downstream road segments are relevant.
+    \item \textbf{Temporal branch.} The GRU reads recent road-edge histories. It summarizes how traffic state has been changing before the ETA request.
+    \item \textbf{Inference branch.} Fusion combines the graph, route, and temporal vectors. A prediction head maps the fused vector to an ETA value.
+\end{enumerate}
+
+The layered view is important. The graph encoder answers ``what is happening around the vehicle now?'' The route encoder answers ``where is this vehicle going next?'' The temporal branch answers ``how has the network been changing recently?'' The prediction head combines these answers into one remaining-travel-time estimate.
+
+\section{Running Toy Example}
+
+The tutorial uses the small road network in Fig.~\ref{fig:tutorial-toy-network}. Junctions $A$, $B$, $C$, and $D$ form a square, and junction $E$ is a central connector. The query vehicle is denoted $v^\star$. Its route is
+\[
+    A \rightarrow E \rightarrow D.
+\]
+At snapshot $t$, the query vehicle is on edge $A\rightarrow E$. At the next snapshot, it has moved to $E\rightarrow D$. Other vehicles, denoted $u$ and $w$, provide local traffic context.
+
+\begin{figure}[t]
+    \centering
+    \resizebox{0.88\linewidth}{!}{\input{figures/fig_eta_mapping_snapshots.tikz}}
+    \caption{Toy network used throughout the tutorial. Static road edges define the persistent road topology. Vehicle nodes and dynamic traversal/interaction edges change between snapshots.}
+    \label{fig:tutorial-toy-network}
+\end{figure}
+
+This example is intentionally small. Its purpose is to make every model component concrete before returning to the full thesis setting.
+
+\section{Shared Notation and Shapes}
+
+At a snapshot time $t$, let $G_t$ be the dynamic traffic graph. The following symbols will be used throughout the tutorial:
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Symbol} & \textbf{Meaning} \\
+\midrule
+$N_t$ & number of nodes in the last/current snapshot graph \\
+$M_t$ & number of active edges in the last/current snapshot graph \\
+$B_t$ & number of active vehicle predictions at snapshot $t$ \\
+$R$ & number of persistent road edges in the road network \\
+$H$ & temporal window length in snapshots \\
+$d_h$ & graph hidden dimension, 128 in the reported configuration \\
+$d_r$ & route-vector dimension, 64 in the reported configuration \\
+$d_t$ & temporal context dimension, 128 in the reported configuration \\
+$d_f$ & fused representation dimension, 192 in the reported configuration \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The exact raw feature dimensions differ by dataset. In the thesis setting, vehicle features have dimension 22 in SUMO and 18 in Porto-G, while road-edge features have dimension 7 in both datasets. The important point for this tutorial is that each branch converts its own input type into a learned vector with a fixed dimension.
+
+\section{Feed-Forward Networks: Learning Useful Representations}
+
+\begin{figure}[t]
+    \centering
+    \resizebox{0.72\linewidth}{!}{\input{figures/fig_background_mlp.tikz}}
+    \caption{A feed-forward network converts observable features into a learned representation and, eventually, a prediction.}
+    \label{fig:tutorial-mlp}
+\end{figure}
+
+\subsection*{Role in ETA Prediction}
+
+A feed-forward network, or multilayer perceptron (MLP), learns nonlinear transformations of feature vectors. In ETA prediction, real vehicle features such as speed, acceleration, trip progress, route length left, current-edge demand, current-edge occupancy, and time-of-day encodings do not usually combine linearly. A low speed may have different implications on a short route than on a long route with downstream congestion. MLPs provide the basic learnable transformations used throughout the model.
+
+\subsection*{Input Origin, Shape, and Size}
+
+The input is a feature vector:
+\[
+    \vect{x}\in\R^{d_{\mathrm{in}}}.
+\]
+For example, $\vect{x}$ may represent the observed features of a vehicle node or the output of another model branch. In the thesis feature schema, a vehicle node includes vehicle type, speed, acceleration, current position, destination position, trip progress, route length left, cyclic time and weekday encodings, current-edge demand, current-edge occupancy, current-edge lane count, and, in SUMO, zone one-hot features. The full vehicle vector has dimension 22 in SUMO and 18 in Porto-G.
+
+\subsection*{Internal Operation}
+
+A basic layer applies an affine transformation followed by a nonlinearity:
+\[
+    \vect{h} = \sigma(\vect{W}\vect{x}+\vect{b}).
+\]
+Each symbol has a specific role:
+\begin{itemize}
+    \item $\vect{x}$ is the input feature vector.
+    \item $\vect{W}$ is a learned weight matrix. It controls how strongly each input feature contributes to each output coordinate.
+    \item $\vect{b}$ is a learned bias vector. It shifts the result before the activation function is applied.
+    \item $\vect{W}\vect{x}+\vect{b}$ is the affine, or linear-plus-bias, part of the layer.
+    \item $\sigma$ is the activation function. It is applied element by element.
+    \item $\vect{h}$ is the output hidden vector.
+\end{itemize}
+
+For a concrete calculation using real feature types from the thesis, take three entries from a vehicle feature vector after normalization:
+\[
+    \vect{x}=
+    \begin{bmatrix}
+    0.57\\
+    -0.06\\
+    0.35\\
+    \end{bmatrix},
+\]
+where the entries represent normalized speed, normalized acceleration, and trip progress. These are not invented features; they are part of the vehicle-node schema. In the full model they appear together with additional vehicle features, including route length left, current-edge demand, and current-edge occupancy. Suppose this demonstration layer has two hidden units:
+\[
+    \vect{W}=
+    \begin{bmatrix}
+    0.60 & -0.30 & 0.40\\
+    -0.20 & 0.50 & 0.10
+    \end{bmatrix},
+    \qquad
+    \vect{b}=
+    \begin{bmatrix}
+    0.10\\
+    -0.15
+    \end{bmatrix}.
+\]
+Figure~\ref{fig:tutorial-mlp-example-network} draws exactly this demonstration layer. Each arrow has one learned weight. Each hidden unit also has its own learned bias. The displayed weights are illustrative values used only for this explanation; during training, the model learns the weights and biases from data.
+
+\begin{figure}[t]
+    \centering
+    \resizebox{\linewidth}{!}{%
+    \begin{tikzpicture}[
+        font=\sffamily,
+        >=Latex,
+        input/.style={draw, rounded corners=2pt, fill=blue!7, minimum width=32mm, minimum height=8mm, align=center},
+        hidden/.style={draw, circle, fill=orange!14, minimum size=13mm, align=center},
+        flow/.style={-{Latex[length=2mm]}, line width=0.55pt, blue!65!black},
+        wlabel/.style={font=\scriptsize, fill=white, inner sep=1pt}
+    ]
+        \node[input] (x1) at (0,1.8) {$x_1=0.57$\\[-1mm]\scriptsize norm. speed};
+        \node[input] (x2) at (0,0) {$x_2=-0.06$\\[-1mm]\scriptsize norm. acceleration};
+        \node[input] (x3) at (0,-1.8) {$x_3=0.35$\\[-1mm]\scriptsize trip progress};
+
+        \node[hidden] (h1) at (6,0.9) {$h_1$};
+        \node[hidden] (h2) at (6,-0.9) {$h_2$};
+
+        \draw[flow] (x1.east) -- node[wlabel, pos=0.34, above, sloped] {$0.60$} (h1.west);
+        \draw[flow] (x2.east) -- node[wlabel, pos=0.34, above, sloped] {$-0.30$} (h1.west);
+        \draw[flow] (x3.east) -- node[wlabel, pos=0.34, above, sloped] {$0.40$} (h1.west);
+
+        \draw[flow] (x1.east) -- node[wlabel, pos=0.34, above, sloped] {$-0.20$} (h2.west);
+        \draw[flow] (x2.east) -- node[wlabel, pos=0.34, above, sloped] {$0.50$} (h2.west);
+        \draw[flow] (x3.east) -- node[wlabel, pos=0.34, above, sloped] {$0.10$} (h2.west);
+
+        \node[font=\scriptsize, align=left, right=4mm of h1] {$b_1=0.10$\\$z_1=0.600$\\$h_1=\operatorname{GELU}(z_1)\approx0.44$};
+        \node[font=\scriptsize, align=left, right=4mm of h2] {$b_2=-0.15$\\$z_2=-0.259$\\$h_2=\operatorname{GELU}(z_2)\approx-0.10$};
+    \end{tikzpicture}
+    }
+    \caption{The three-feature MLP example used in the numeric calculation. Inputs are real vehicle-feature types from the thesis schema; weights and biases are illustrative learned parameters.}
+    \label{fig:tutorial-mlp-example-network}
+\end{figure}
+
+The affine part is
+\[
+    \vect{W}\vect{x}+\vect{b}
+    =
+    \begin{bmatrix}
+    0.60\cdot0.57-0.30\cdot(-0.06)+0.40\cdot0.35+0.10\\
+    -0.20\cdot0.57+0.50\cdot(-0.06)+0.10\cdot0.35-0.15
+    \end{bmatrix}
+    =
+    \begin{bmatrix}
+    0.600\\
+    -0.259
+    \end{bmatrix}.
+\]
+If the activation is GELU, defined as
+\[
+    \operatorname{GELU}(z)=z\Phi(z),
+\]
+where $\Phi$ is the standard normal cumulative distribution function, then approximately
+\[
+    \vect{h}
+    =
+    \operatorname{GELU}
+    \left(
+    \begin{bmatrix}
+    0.600\\
+    -0.259
+    \end{bmatrix}
+    \right)
+    \approx
+    \begin{bmatrix}
+    0.44\\
+    -0.10
+    \end{bmatrix}.
+\]
+This output is not yet the ETA. It is a learned intermediate representation that will be passed to the next layer or module.
+
+The activation function is essential. Without it, stacking several affine layers would still be equivalent to one affine layer:
+\[
+    \vect{W}_2(\vect{W}_1\vect{x}+\vect{b}_1)+\vect{b}_2
+    =
+    (\vect{W}_2\vect{W}_1)\vect{x}+(\vect{W}_2\vect{b}_1+\vect{b}_2).
+\]
+This algebra can be read through a one-dimensional example. Suppose a first layer computes
+\[
+    z_1 = 2x+1
+\]
+and a second layer computes
+\[
+    y = 3z_1-4.
+\]
+If there is no activation between them, then
+\[
+    y = 3(2x+1)-4 = 6x-1.
+\]
+The two-layer computation is therefore exactly the same as a single affine layer with weight $6$ and bias $-1$. Adding more affine layers would keep producing another affine expression of the original input.
+
+The same idea holds with several input features. If $x_1$ is normalized speed and $x_2$ is trip progress, a two-layer network without activations might first compute
+\[
+    z_1=2x_1+x_2,
+    \qquad
+    z_2=-x_1+3x_2,
+\]
+and then combine them as
+\[
+    y=0.5z_1+2z_2.
+\]
+Substituting $z_1$ and $z_2$ gives
+\[
+    y=0.5(2x_1+x_2)+2(-x_1+3x_2)
+    =
+    -x_1+6.5x_2.
+\]
+Although this was written as two layers, the final result is still just one weighted sum of the original features. This is what is meant by saying that depth does not add modeling power when no nonlinear activation is used.
+
+With an activation, this collapse no longer works. For example,
+\[
+    y=0.5\,\operatorname{GELU}(2x_1+x_2)
+      +2\,\operatorname{GELU}(-x_1+3x_2)
+\]
+cannot be simplified into one expression of the form $a_1x_1+a_2x_2+c$. The activation bends each intermediate signal before the next layer combines it.
+
+The difference can be stated in terms of feature effects. In a linear model
+\[
+    y=a_1x_1+a_2x_2+c,
+\]
+the effect of $x_1$ is always $a_1$. If $x_1$ is speed and $x_2$ is trip progress, changing speed by the same amount changes the output by the same amount whether the trip is at progress $0.10$ or progress $0.90$. The model cannot change the meaning of speed according to trip progress unless an interaction feature is manually added.
+
+An MLP hidden unit can receive both features before applying the activation:
+\[
+    h=\operatorname{GELU}(w_1x_1+w_2x_2+b).
+\]
+Now the sensitivity of $h$ to speed depends on the whole quantity inside the activation:
+\[
+    \frac{\partial h}{\partial x_1}
+    =
+    w_1\operatorname{GELU}'(w_1x_1+w_2x_2+b).
+\]
+Because $x_2$ appears inside the same activation, the effect of speed can vary with trip progress. This is the concrete mechanism behind the phrase ``speed matters differently at different trip-progress values.''
+
+A similar idea applies after graph, route, and temporal representations are fused. To make the intuition simple, imagine one hidden unit receives a congestion signal for road edge $E\rightarrow D$ and a route signal indicating that $E\rightarrow D$ is on the remaining route:
+\[
+    h=\operatorname{GELU}(2\cdot \mathrm{congestion}_{E\rightarrow D}
+    +3\cdot \mathrm{route}_{E\rightarrow D}-4).
+\]
+If the road is congested but not on the remaining route, the route term is low and the unit may remain weak. If the same congested road is on the remaining route, the combined score is higher and the unit can become active. In the real model this is not implemented as a hand-written binary rule; it is learned through the fusion MLP from graph embeddings, route embeddings, and temporal context.
+
+The examples above use GELU, but GELU is only one possible way to insert nonlinearity. Once an affine layer has computed a score $z$, the activation function determines the shape of the response passed to the next layer. Different activations create different response shapes: some clip negative values, some squash all values into a fixed range, and some smoothly reduce small negative values while preserving large positive values. Figure~\ref{fig:tutorial-activation-plots} shows these alternatives visually.
+
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Activation} & \textbf{Formula} & \textbf{Typical effect} \\
+\midrule
+ReLU & $\max(0,z)$ & keeps positive values, clips negative values to zero \\
+Sigmoid & $1/(1+e^{-z})$ & maps values to $(0,1)$ \\
+Tanh & $\tanh(z)$ & maps values to $(-1,1)$ \\
+GELU & $z\Phi(z)$ & smoothly gates values according to their magnitude \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[t]
+    \centering
+    \begin{minipage}{0.48\linewidth}
+        \centering
+        \begin{tikzpicture}
+            \begin{axis}[width=\linewidth,height=4.2cm,axis lines=middle,xmin=-3,xmax=3,ymin=-1.2,ymax=3.1,grid=both,major grid style={black!8},minor tick num=1,title={ReLU},xlabel={$z$},ylabel={$\sigma(z)$}]
+                \addplot[blue!70!black,thick,domain=-3:3,samples=100] {max(0,x)};
+            \end{axis}
+        \end{tikzpicture}
+    \end{minipage}\hfill
+    \begin{minipage}{0.48\linewidth}
+        \centering
+        \begin{tikzpicture}
+            \begin{axis}[width=\linewidth,height=4.2cm,axis lines=middle,xmin=-3,xmax=3,ymin=-0.1,ymax=1.1,grid=both,major grid style={black!8},minor tick num=1,title={Sigmoid},xlabel={$z$},ylabel={$\sigma(z)$}]
+                \addplot[blue!70!black,thick,domain=-3:3,samples=100] {1/(1+exp(-x))};
+            \end{axis}
+        \end{tikzpicture}
+    \end{minipage}
+
+    \vspace{3mm}
+
+    \begin{minipage}{0.48\linewidth}
+        \centering
+        \begin{tikzpicture}
+            \begin{axis}[width=\linewidth,height=4.2cm,axis lines=middle,xmin=-3,xmax=3,ymin=-1.1,ymax=1.1,grid=both,major grid style={black!8},minor tick num=1,title={Tanh},xlabel={$z$},ylabel={$\sigma(z)$}]
+                \addplot[blue!70!black,thick,domain=-3:3,samples=100] {tanh(x)};
+            \end{axis}
+        \end{tikzpicture}
+    \end{minipage}\hfill
+    \begin{minipage}{0.48\linewidth}
+        \centering
+        \begin{tikzpicture}
+            \begin{axis}[width=\linewidth,height=4.2cm,axis lines=middle,xmin=-3,xmax=3,ymin=-0.3,ymax=3.1,grid=both,major grid style={black!8},minor tick num=1,title={GELU},xlabel={$z$},ylabel={$\sigma(z)$}]
+                \addplot[blue!70!black,thick,domain=-3:3,samples=150] {0.5*x*(1+tanh(0.79788456*(x+0.044715*x^3)))};
+            \end{axis}
+        \end{tikzpicture}
+    \end{minipage}
+    \caption{Common activation functions. DSTRA-GNN uses GELU in the reported neural blocks, including the graph encoder and fusion MLP.}
+    \label{fig:tutorial-activation-plots}
+\end{figure}
+
+The model in this thesis uses GELU activations in several neural blocks reported in the architecture, including later graph-processing blocks and the fusion MLP. GELU is smooth, unlike the hard zero cutoff of ReLU, and is commonly used in modern deep-learning architectures when stable nonlinear transformations are desired.
+
+\subsection*{Output and Where It Goes Next}
+
+The output is a learned vector:
+\[
+    \vect{h}\in\R^{d_{\mathrm{out}}}.
+\]
+Its coordinates are not manually named traffic quantities. They are internal features optimized to support the ETA objective. MLPs appear in input projections, fusion, router scoring, and expert regressors.
+
+\section{Embeddings: Turning Inputs into Learned Vectors}
+
+\subsection*{Role in ETA Prediction}
+
+An \textbf{embedding} is a learned mapping from an input representation into a vector representation used by the model. The purpose is not merely to make vectors the same length. It is to transform raw, heterogeneous information into a learned space where the model can use it more effectively.
+
+DSTRA-GNN uses two embedding mechanisms:
+\begin{itemize}
+    \item \textbf{Node-feature projection}: numeric junction and vehicle feature vectors are mapped into 128-dimensional node vectors.
+    \item \textbf{Road-ID lookup}: discrete road-edge IDs in \texttt{vehicle\_route\_left} are mapped into 64-dimensional road-ID vectors.
+\end{itemize}
+
+These two cases are different. Node features are already numeric vectors, so they are embedded with learned linear projections. Road IDs are discrete identifiers, so they are embedded by selecting rows from a learned table.
+
+A road ID should not be interpreted as a numerical value. The number assigned to a road edge is arbitrary: road ID 42 is not larger, closer, or more important than road ID 17. The model therefore does not use the road ID as a scalar feature. Instead, the road ID is used as a categorical key into a learned embedding table.
+
+The purpose of the road-ID embedding is to preserve the identity of the road segments that remain in the vehicle's route. Two vehicles may have the same remaining route length but pass through very different roads, and those roads may have different learned effects on ETA. The embedding table gives the model a trainable vector representation for each road segment, so the route encoder can summarize which roads remain rather than only how many meters or edges remain.
+
+\begin{figure}[t]
+    \centering
+    \resizebox{\linewidth}{!}{%
+    \begin{tikzpicture}[
+        font=\sffamily,
+        >=Latex,
+        box/.style={draw, rounded corners=2pt, line width=0.6pt, align=center, inner sep=5pt, fill=black!2, minimum height=12mm},
+        op/.style={box, fill=blue!7},
+        emb/.style={box, fill=orange!14},
+        tablebox/.style={draw, rounded corners=2pt, line width=0.6pt, align=center, inner sep=4pt, fill=green!8},
+        flow/.style={-{Latex[length=2.2mm]}, thick, blue!65!black}
+    ]
+        \node[box, minimum width=42mm] (vehfeat) at (0,1.6)
+        {Vehicle feature vector\\[-1mm]\footnotesize SUMO: $\R^{22}$, Porto-G: $\R^{18}$};
+        \node[op, minimum width=36mm, right=12mm of vehfeat] (proj)
+        {Vehicle projection\\[-1mm]\footnotesize $\vect{W}_v\vect{x}_v+\vect{b}_v$};
+        \node[emb, minimum width=35mm, right=12mm of proj] (nodeemb)
+        {Vehicle node vector\\[-1mm]\footnotesize $\R^{128}$};
+
+        \draw[flow] (vehfeat) -- (proj);
+        \draw[flow] (proj) -- (nodeemb);
+
+        \node[box, minimum width=42mm] (edgeid) at (0,-1.6)
+        {Road-edge ID\\[-1mm]\footnotesize e.g., index $42$ for $E\rightarrow D$};
+        \node[op, minimum width=36mm, right=12mm of edgeid] (onehot)
+        {Index / one-hot view\\[-1mm]\footnotesize $\vect{o}_{42}\in\R^{|E^{\mathrm{road}}|}$};
+        \node[tablebox, minimum width=35mm, right=12mm of onehot] (etable)
+        {Embedding table\\[-1mm]\footnotesize $\vect{E}\in\R^{|E^{\mathrm{road}}|\times64}$\\[-1mm]\footnotesize select row 42};
+        \node[emb, minimum width=35mm, right=12mm of etable] (edgeemb)
+        {Road-ID vector\\[-1mm]\footnotesize $\R^{64}$};
+
+        \draw[flow] (edgeid) -- (onehot);
+        \draw[flow] (onehot) -- (etable);
+        \draw[flow] (etable) -- (edgeemb);
+    \end{tikzpicture}
+    }
+    \caption{Embedding mechanisms in DSTRA-GNN. Numeric node features are projected into 128-dimensional node vectors. Discrete road-edge IDs select 64-dimensional vectors from a learned table.}
+    \label{fig:tutorial-embedding-visual}
+\end{figure}
+
+\subsection*{Input Origin, Shape, and Size}
+
+The embedding inputs and sizes are:
+\begin{center}
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Input} & \textbf{SUMO Size} & \textbf{Porto-G Size} & \textbf{Embedding Output} \\
+\midrule
+Junction feature vector & $\R^{10}$ & $\R^{6}$ & $\R^{128}$ \\
+Vehicle feature vector & $\R^{22}$ & $\R^{18}$ & $\R^{128}$ \\
+Road-edge ID & integer in $[0,1293]$ & integer in $[0,79159]$ & $\R^{64}$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+For node features, the implementation uses two learned linear projections:
+\[
+    \vect{h}_j^{(0)}=\vect{W}_j\vect{x}_j+\vect{b}_j,
+    \qquad
+    \vect{h}_v^{(0)}=\vect{W}_v\vect{x}_v+\vect{b}_v.
+\]
+The projection shapes are:
+\[
+    \vect{W}_j\in\R^{128\times d_j},
+    \qquad
+    \vect{W}_v\in\R^{128\times d_v},
+\]
+where $d_j$ is 10 in SUMO and 6 in Porto-G, and $d_v$ is 22 in SUMO and 18 in Porto-G.
+
+For road-edge IDs, the model uses a learned lookup table with one 64-dimensional vector per road edge. The conceptual embedding-table sizes are:
+\[
+    \text{SUMO: }1294\times64,
+    \qquad
+    \text{Porto-G: }79160\times64.
+\]
+These vectors are learned during training. They are not based on the numeric value of the road ID, and they do not initially encode manually defined road properties. If a road segment consistently appears in routes with certain ETA behavior, the training process can adjust its embedding so that it becomes useful for prediction.
+
+This is similar in spirit to word embeddings in natural language processing: items that are useful in similar prediction contexts may learn nearby vectors. However, road-ID embedding similarity should be interpreted cautiously. If two road-ID embeddings are close, it means that the model has learned to use those roads in a similar way for ETA prediction. It does not necessarily mean that the roads are geographically close, physically similar, connected in the road network, or interchangeable in a human-defined sense. To claim a specific semantic meaning, one would need a separate analysis comparing embedding similarity with road properties such as location, speed limit, length, or congestion patterns.
+
+\subsection*{Internal Operation with a Numerical Example}
+
+For a node feature vector, the embedding is a learned linear projection. To keep the arithmetic readable, use a toy three-feature vehicle vector and a two-dimensional output:
+\[
+    \vect{x}_v=
+    \begin{bmatrix}
+    0.57\\
+    -0.06\\
+    0.35
+    \end{bmatrix},
+    \qquad
+    \vect{W}_v=
+    \begin{bmatrix}
+    0.60 & -0.30 & 0.40\\
+    -0.20 & 0.50 & 0.10
+    \end{bmatrix},
+    \qquad
+    \vect{b}_v=
+    \begin{bmatrix}
+    0.10\\
+    -0.15
+    \end{bmatrix}.
+\]
+Then
+\[
+    \vect{h}_v^{(0)}
+    =
+    \vect{W}_v\vect{x}_v+\vect{b}_v
+    =
+    \begin{bmatrix}
+    0.600\\
+    -0.259
+    \end{bmatrix}.
+\]
+This toy example maps $\R^3$ to $\R^2$. In the actual Porto-G vehicle case, the same kind of operation maps $\R^{18}$ to $\R^{128}$. In the actual SUMO vehicle case, it maps $\R^{22}$ to $\R^{128}$. The learned parameters are the entries of $\vect{W}_v$ and $\vect{b}_v$.
+
+For a road-edge ID, embedding is executed as a lookup operation. Suppose the toy route uses edge $E\rightarrow D$, and suppose this edge is looked up at table row 42. A four-dimensional toy embedding table might contain:
+\[
+    \vect{E}[42]
+    =
+    \begin{bmatrix}
+    0.60\\
+    -0.20\\
+    0.10\\
+    0.40
+    \end{bmatrix}.
+\]
+The embedding of edge $E\rightarrow D$ is the selected row:
+\[
+    \vect{z}_{E\rightarrow D}
+    =
+    \vect{E}[42]
+    =
+    \begin{bmatrix}
+    0.60\\
+    -0.20\\
+    0.10\\
+    0.40
+    \end{bmatrix}.
+\]
+Equivalently, if $\vect{o}_{42}$ is a one-hot vector with a 1 at position 42, then
+\[
+    \vect{z}_{E\rightarrow D}=\vect{E}^{\top}\vect{o}_{42}.
+\]
+The implementation uses efficient table indexing rather than explicitly multiplying by the one-hot vector. In the real model, the selected road-ID vector has size $\R^{64}$.
+
+\subsection*{Output and Where It Goes Next}
+
+The embedding outputs are:
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Embedding Type} & \textbf{Output for One Item} & \textbf{Batch/Sequence Form} \\
+\midrule
+Junction node projection & $\R^{128}$ & $\R^{N_j\times128}$ \\
+Vehicle node projection & $\R^{128}$ & $\R^{N_v\times128}$ \\
+Road-edge ID lookup & $\R^{64}$ & $\R^{L_i\times64}$ for route length $L_i$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Node embeddings are passed to the next graph-learning component. Road-ID embeddings are later averaged across the remaining route sequence, producing one fixed-size route vector in $\R^{64}$ for each vehicle.
+
+\section{Graph Attention Networks: Message Passing with Learned Neighbor Weights}
+
+\begin{figure}[t]
+    \centering
+    \resizebox{0.78\linewidth}{!}{\input{figures/fig_background_attention.tikz}}
+    \caption{Graph attention assigns learned weights to incoming messages. Wider arrows represent larger attention coefficients. The symbol $v'$ denotes the updated representation of the same node $v$, not a different node.}
+    \label{fig:tutorial-attention}
+\end{figure}
+
+\subsection*{Role in ETA Prediction}
+
+A graph neural network updates a node by letting it receive information from connected nodes. This operation is called \textbf{message passing}. In a road-network graph, a vehicle node may receive messages from the junction behind it, the next vehicle on the same road segment, or other connected graph entities. Message passing is the mechanism that allows local traffic context to become part of the vehicle representation.
+
+Graph Attention Networks (GATs) add a learned weighting step to message passing. Not every connected neighbor should contribute equally. A vehicle immediately ahead on the same road segment may be more informative for ETA than a distant junction, even though both are connected. Attention lets the model learn unequal neighbor weights from data.
+
+In DSTRA-GNN, GAT is the mechanism that turns a snapshot graph into context-aware node representations. Before GAT is applied, each junction and vehicle has its own 128-dimensional vector. After GAT, that vector can also reflect information received from connected road-network entities. For a vehicle node, this means its representation can include signals from connected junctions, traversal edges, and nearby vehicles. This is important because ETA is affected by the local graph state around the vehicle, not only by the vehicle's own features.
+
+The role of GAT is therefore not to predict ETA directly. Its role is to prepare better vehicle representations for the later parts of the model. The Graph Encoder uses GATv2 layers to update all node vectors, and then the model selects the updated vehicle vectors for fusion with route and temporal information.
+
+\subsection*{Input Origin, Shape, and Size}
+
+At a graph layer $\ell$, each node has an embedding $\vect{h}_v^{(\ell)}$. For a directed edge $(u,v)$, node $u$ is an incoming neighbor that can send a message to node $v$. The layer receives:
+\[
+    \vect{h}_u^{(\ell)},\quad \vect{h}_v^{(\ell)},\quad (u,v)\in E_t.
+\]
+In the actual model, the input node-vector size is always 128:
+\[
+    \vect{h}_{\mathrm{junction}}^{(\ell)}\in\R^{128},
+    \qquad
+    \vect{h}_{\mathrm{vehicle}}^{(\ell)}\in\R^{128}.
+\]
+For all junction nodes and vehicle nodes together, the layer input shapes are:
+\[
+    \text{junction embeddings}\in\R^{N_j\times128},
+    \qquad
+    \text{vehicle embeddings}\in\R^{N_v\times128}.
+\]
+
+The graph is heterogeneous, so edges are grouped by relation type. Each relation has an edge-index tensor of shape
+\[
+    \text{edge index}_{\rho}\in\mathbb{N}^{2\times M_{\rho}},
+\]
+where $\rho$ is one of the enabled relation types and $M_{\rho}$ is the number of edges of that type. The factor 2 does not mean that the number of edges is doubled. It means that each directed edge is stored using two node indices: a source node and a destination node. Therefore, the edge-index tensor has two rows and $M_{\rho}$ columns. For example,
+\[
+    \begin{bmatrix}
+    0 & 2 & 5\\
+    3 & 3 & 4
+    \end{bmatrix}
+\]
+represents three directed edges: $0\rightarrow3$, $2\rightarrow3$, and $5\rightarrow4$. The relation types are:
+\[
+    \text{road},\qquad \text{junction-to-vehicle},\qquad
+    \text{vehicle-to-junction},\qquad \text{vehicle-to-vehicle}.
+\]
+Road edges also carry 7-dimensional road-edge attributes:
+\[
+    \vect{e}_{uv}\in\R^7.
+\]
+These are used by the road relation. The dynamic relation convolutions in the implementation do not receive learned edge attributes.
+
+The actual GATv2 setting is:
+\[
+    \text{input channels}=128,\qquad
+    \text{heads}=4,\qquad
+    \text{output per head}=32.
+\]
+This means the layer contains four parallel attention heads. Each head receives 128-dimensional node vectors and produces 32 output features per node. The next subsection explains the internal operation of one head. The simplified numerical example uses two-dimensional vectors only so the arithmetic can be followed by hand.
+
+\subsection*{Internal Operation with a Numerical Example}
+
+A \textbf{head} is one independent attention channel inside the GATv2 layer. Each head has its own learned projection and attention parameters. For every receiving node, the head computes attention weights over incoming neighbors, aggregates their transformed messages, and outputs a 32-dimensional vector for that node. The four heads process the same graph connectivity in parallel and can learn different neighbor-weighting patterns.
+
+The attention scores themselves are not fixed values stored in the model. What is stored are the learned parameters, such as projection matrices and attention-scoring parameters. At each snapshot and for each edge, the head uses the current source-node vector, receiving-node vector, and available edge attributes to compute a fresh attention score.
+
+\begin{figure}[t]
+    \centering
+    \resizebox{\linewidth}{!}{%
+    \begin{tikzpicture}[
+        font=\sffamily,
+        >=Latex,
+        box/.style={draw, rounded corners=2pt, line width=0.6pt, align=center, inner sep=5pt, fill=black!2, minimum height=10mm},
+        op/.style={box, fill=blue!8},
+        score/.style={box, fill=purple!8},
+        headout/.style={box, fill=orange!14},
+        flow/.style={-{Latex[length=2.2mm]}, thick, blue!65!black}
+    ]
+        \node[box, minimum width=36mm] (src) at (0,1.2)
+        {Source node\\[-1mm]\footnotesize $\vect{h}_u\in\R^{128}$};
+        \node[box, minimum width=36mm] (dst) at (0,0)
+        {Receiving node\\[-1mm]\footnotesize $\vect{h}_v\in\R^{128}$};
+        \node[box, minimum width=36mm] (edge) at (0,-1.2)
+        {Edge attributes\\[-1mm]\footnotesize $\vect{e}_{uv}\in\R^7$ for road edges};
+
+        \node[op, minimum width=34mm] (msg) at (4.3,1.1)
+        {Message projection\\[-1mm]\footnotesize $\vect{q}_{u\rightarrow v}^{(k)}\in\R^{32}$};
+        \node[score, minimum width=38mm] (raw) at (4.3,-0.6)
+        {Attention score\\[-1mm]\footnotesize $s_{uv}^{(k)}$};
+
+        \node[score, minimum width=35mm] (softmax) at (8.3,-0.6)
+        {Softmax over\\incoming neighbors\\[-1mm]\footnotesize $\alpha_{uv}^{(k)}$};
+        \node[op, minimum width=38mm] (weight) at (8.3,1.1)
+        {Weighted message\\[-1mm]\footnotesize $\alpha_{uv}^{(k)}\vect{q}_{u\rightarrow v}^{(k)}$};
+        \node[headout, minimum width=38mm] (agg) at (12.5,0.25)
+        {Aggregate over neighbors\\[-1mm]\footnotesize $\sum_{u\in\mathcal{N}(v)}\alpha_{uv}^{(k)}\vect{q}_{u\rightarrow v}^{(k)}$\\[-1mm]\footnotesize head output $\in\R^{32}$};
+
+        \draw[flow] (src) -- (msg);
+        \draw[flow] (src.east) -- (raw.west);
+        \draw[flow] (dst) -- (raw);
+        \draw[flow] (edge.east) -- (raw.west);
+        \draw[flow] (raw) -- (softmax);
+        \draw[flow] (softmax) -- (weight);
+        \draw[flow] (msg) -- (weight);
+        \draw[flow] (weight) -- (agg);
+    \end{tikzpicture}
+    }
+    \caption{Internal architecture of one GATv2 attention head $k$. The head computes a transformed message and an attention weight for each incoming edge, then aggregates weighted messages into a 32-dimensional output for the receiving node. Edge attributes are used for road edges.}
+    \label{fig:tutorial-gat-single-head}
+\end{figure}
+
+First, the neighbor representation is transformed into a message:
+\[
+    \vect{q}_{u\rightarrow v}=\vect{W}\vect{h}_u.
+\]
+Then the layer computes a raw attention score $s_{uv}$ for the edge from $u$ to $v$. The scores for all incoming neighbors are normalized with softmax:
+\[
+    \alpha_{uv}
+    =
+    \frac{e^{s_{uv}}}{\sum_{j\in\mathcal{N}(v)}e^{s_{jv}}}.
+\]
+Softmax converts a list of arbitrary real-valued scores into positive weights that sum to 1. If one neighbor has a larger score, it receives a larger share of the total weight. This is useful for attention because the model can compute raw relevance scores for all incoming neighbors and then turn them into comparable proportions. For example, if three neighbors receive weights $0.69$, $0.25$, and $0.06$, the first neighbor contributes most, but the other two can still contribute.
+
+Finally, the node aggregates the weighted messages:
+\[
+    \vect{h}'_v
+    =
+    \sigma\left(
+    \sum_{u\in\mathcal{N}(v)}
+    \alpha_{uv}\vect{q}_{u\rightarrow v}
+    \right).
+\]
+The symbols are:
+\begin{itemize}
+    \item $v$ is the receiving node.
+    \item $u$ is an incoming neighbor.
+    \item $\mathcal{N}(v)$ is the set of incoming neighbors of $v$.
+    \item $\vect{W}$ is a learned transformation.
+    \item $s_{uv}$ is a learned raw attention score.
+    \item $\alpha_{uv}$ is the normalized attention weight.
+    \item $\sigma$ is the activation function applied after aggregation.
+\end{itemize}
+
+For a numerical example, suppose the query vehicle $v^\star$ has three incoming neighbors with raw attention scores
+\[
+    s_1=2.0,\qquad s_2=1.0,\qquad s_3=-0.5.
+\]
+The softmax weights are
+\[
+    \alpha_1=\frac{e^{2.0}}{e^{2.0}+e^{1.0}+e^{-0.5}}\approx0.69,
+\]
+\[
+    \alpha_2\approx0.25,
+    \qquad
+    \alpha_3\approx0.06.
+\]
+Now suppose the transformed incoming messages are
+\[
+    \vect{q}_1=
+    \begin{bmatrix}
+    0.30\\
+    0.40
+    \end{bmatrix},
+    \quad
+    \vect{q}_2=
+    \begin{bmatrix}
+    0.80\\
+    0.10
+    \end{bmatrix},
+    \quad
+    \vect{q}_3=
+    \begin{bmatrix}
+    -0.20\\
+    0.60
+    \end{bmatrix}.
+\]
+The weighted aggregate is
+\[
+    0.69\vect{q}_1+0.25\vect{q}_2+0.06\vect{q}_3
+    =
+    \begin{bmatrix}
+    0.395\\
+    0.337
+    \end{bmatrix}.
+\]
+This calculation shows the basic GAT idea: all three neighbors can send information, but their contributions are not equal. The first neighbor contributes most strongly because its learned score is largest. GATv2 modifies the scoring mechanism and the real DSTRA-GNN graph encoder includes edge features, but the central idea remains learned, normalized weighting of incoming messages.
+
+\subsection*{Output and Where It Goes Next}
+
+The output of one GATv2 layer has the same hidden size as its input:
+\[
+    \text{junction output}\in\R^{N_j\times128},
+    \qquad
+    \text{vehicle output}\in\R^{N_v\times128}.
+\]
+This happens because each of the four attention heads outputs 32 features and the heads are concatenated.
+
+\begin{figure}[t]
+    \centering
+    \resizebox{0.92\linewidth}{!}{%
+    \begin{tikzpicture}[
+        font=\sffamily,
+        >=Latex,
+        box/.style={draw, rounded corners=2pt, line width=0.6pt, align=center, inner sep=5pt, fill=black!2, minimum height=10mm},
+        head/.style={box, fill=blue!8, minimum width=26mm},
+        concat/.style={box, fill=orange!14, minimum width=34mm},
+        flow/.style={-{Latex[length=2.2mm]}, thick, blue!65!black}
+    ]
+        \node[box, minimum width=42mm] (input) at (0,0)
+        {Node embeddings + edge index\\[-1mm]\footnotesize each node: $\R^{128}$};
+
+        \node[head] (h1) at (5.2,1.8) {Head 1\\[-1mm]\footnotesize $\R^{32}$};
+        \node[head] (h2) at (5.2,0.6) {Head 2\\[-1mm]\footnotesize $\R^{32}$};
+        \node[head] (h3) at (5.2,-0.6) {Head 3\\[-1mm]\footnotesize $\R^{32}$};
+        \node[head] (h4) at (5.2,-1.8) {Head 4\\[-1mm]\footnotesize $\R^{32}$};
+
+        \node[concat] (cat) at (9.4,0)
+        {Concatenate\\[-1mm]\footnotesize $32+32+32+32$};
+        \node[box, fill=green!8, minimum width=36mm] (out) at (13.4,0)
+        {Updated node vector\\[-1mm]\footnotesize $\R^{128}$};
+
+        \coordinate (split) at (3.15,0);
+        \draw[flow] (input.east) -- (split);
+        \foreach \h in {h1,h2,h3,h4} {
+            \draw[flow] (split) |- (\h.west);
+            \draw[flow] (\h.east) -- (cat.west);
+        }
+        \draw[flow] (cat) -- (out);
+    \end{tikzpicture}
+    }
+    \caption{Multi-head output size in the implemented GATv2 layer. Each of the four heads produces 32 features per node; concatenating the four head outputs gives a 128-dimensional updated node vector.}
+    \label{fig:tutorial-gat-head-concat}
+\end{figure}
+
+The 128-dimensional output does not replace the graph structure. It replaces only the node feature values. The source--destination relations are kept separately in the edge-index tensors and are passed again to the next graph layer. Therefore, a two-layer graph computation is better read as
+\[
+    \vect{H}^{(1)}=\operatorname{GATv2}_1(\vect{H}^{(0)}, E, A),
+\]
+\[
+    \vect{H}^{(2)}=\operatorname{GATv2}_2(\vect{H}^{(1)}, E, A),
+\]
+where $\vect{H}^{(\ell)}$ is the node-embedding matrix at layer $\ell$, $E$ is the edge-index structure containing source and destination node IDs, and $A$ denotes edge attributes when they are available. The second layer receives updated node embeddings, but it still uses the same graph connectivity to decide which nodes can send information to which other nodes. Thus the data of source and destination nodes is not lost; their vector representations are updated, and the edge-index tensors continue to define the directed relations between them.
+
+Stacking GAT layers lets information travel across multiple directed hops. The graph encoder in the next section is built from two GATv2 layers, so this message-passing operation is the core computation inside the encoder.
+
+In DSTRA-GNN, this is where GAT is used: inside the \textbf{Graph Encoder} block. After junction and vehicle feature vectors are mapped into 128-dimensional node embeddings, the graph encoder applies two GATv2 layers to the last/current graph snapshot. The output is an updated embedding for every junction and vehicle node. The vehicle-node embeddings are then selected and passed to the later fusion stage.
+
+\section{Graph Encoder: Spatial and Topological Context}
+
+\subsection*{Role in ETA Prediction}
+
+The graph encoder represents the current traffic snapshot. It lets the query vehicle use information from the road topology, connected junctions, and nearby vehicles. In the toy example, $v^\star$ is not treated as a standalone record; it is part of the current graph.
+
+\begin{figure}[t]
+    \centering
+    \resizebox{\linewidth}{!}{%
+    \begin{tikzpicture}[
+        font=\sffamily,
+        >=Latex,
+        block/.style={draw, rounded corners=2pt, line width=0.6pt, align=center, inner sep=5pt, fill=black!2, minimum height=10mm},
+        focus/.style={block, fill=orange!18, line width=1.1pt},
+        flow/.style={-{Latex[length=2.2mm]}, thick, blue!65!black}
+    ]
+        \node[block, minimum width=35mm] (hist) at (0,1.5) {Recent road-edge\\histories};
+        \node[block, minimum width=35mm] (graph) at (0,0) {Last/current\\graph $G_t$};
+        \node[block, minimum width=35mm] (route) at (0,-1.5) {Remaining route\\suffix};
+
+        \node[block, minimum width=32mm, right=14mm of hist] (gru) {Temporal GRU};
+        \node[focus, minimum width=32mm, right=14mm of graph] (enc) {Graph Encoder};
+        \node[block, minimum width=32mm, right=14mm of route] (renc) {Route Encoder};
+
+        \node[block, minimum width=28mm, right=18mm of enc] (fusion) {Fusion MLP};
+        \node[block, minimum width=28mm, right=14mm of fusion] (moe) {MoE Head};
+        \node[block, minimum width=18mm, right=14mm of moe] (eta) {ETA};
+
+        \draw[flow] (hist) -- (gru);
+        \draw[flow] (graph) -- (enc);
+        \draw[flow] (route) -- (renc);
+        \draw[flow] (gru.east) -- ++(8mm,0) |- (fusion.west);
+        \draw[flow] (enc) -- (fusion);
+        \draw[flow] (renc.east) -- ++(8mm,0) |- (fusion.west);
+        \draw[flow] (fusion) -- (moe);
+        \draw[flow] (moe) -- (eta);
+    \end{tikzpicture}
+    }
+    \caption{Position of the graph encoder in the complete model. It transforms the last/current graph snapshot before vehicle representations are fused with route and temporal context.}
+    \label{fig:tutorial-graph-encoder-context}
+\end{figure}
+
+\subsection*{Input Origin, Shape, and Size}
+
+The input comes from the last/current snapshot $G_t$:
+\[
+    \text{node features}\in\R^{N_t\times d_{\mathrm{node}}},
+    \qquad
+    \text{edge features}\in\R^{M_t\times d_{\mathrm{edge}}}.
+\]
+Here $N_t$ is the number of active nodes in the snapshot and $M_t$ is the number of active directed edges. The graph also includes an edge index
+\[
+    \text{edge index}\in\mathbb{N}^{2\times M_t},
+\]
+where each column stores a directed source and destination node. In the thesis configuration, road-edge feature rows have dimension 7. Dynamic traversal and interaction edges participate in the same edge index; their edge-attribute rows are zero-valued so that all active edges can enter the shared edge-aware GATv2 operation.
+
+\subsection*{Internal Operation with the Toy Example}
+
+\begin{figure}[t]
+    \centering
+    \resizebox{\linewidth}{!}{\input{figures/fig_encoder.tikz}}
+    \caption{Graph encoder structure. Node and edge features pass through GATv2 layers to produce a learned embedding for every node.}
+    \label{fig:tutorial-graph-encoder}
+\end{figure}
+
+The graph encoder uses the GATv2 layer described in the previous section as a black-box component. Its job is to apply that component twice over the current graph. Let
+\[
+    \vect{H}^{(0)}
+\]
+denote the initial 128-dimensional node embeddings produced from the junction and vehicle feature vectors. Let $E_t$ denote the directed edge-index structure of the current graph and let $A_t$ denote the available road-edge attributes.
+
+\textbf{LayerNorm} means layer normalization. It normalizes each node's feature vector across its feature coordinates, rather than across different nodes. For a vector $\vect{x}\in\R^d$, it computes
+\[
+    \operatorname{LayerNorm}(\vect{x})
+    =
+    \vect{\gamma}\odot
+    \frac{\vect{x}-\mu}{\sqrt{\sigma^2+\epsilon}}
+    +\vect{\beta},
+\]
+where $\mu$ and $\sigma^2$ are the mean and variance of the $d$ coordinates of the same vector, $\epsilon$ is a small numerical-stability constant, and $\vect{\gamma},\vect{\beta}\in\R^d$ are learned scale and shift parameters. Its role is to keep the hidden-vector scale stable after residual addition and GELU.
+
+The graph encoder computes:
+\[
+    \widetilde{\vect{H}}^{(1)}
+    =
+    \operatorname{GATv2}_1(\vect{H}^{(0)},E_t,A_t),
+\]
+The \textbf{Add} block in the diagram is the residual connection. It performs elementwise addition between the GATv2 output and the node vectors that entered the layer:
+\[
+    \text{Add block output}
+    =
+    \widetilde{\vect{H}}^{(1)}+\vect{H}^{(0)}.
+\]
+This is possible because both matrices have the same shape, $\R^{N\times128}$. The purpose is to let the layer refine the previous node representation rather than replace it completely. It also helps training because information and gradients can pass through the skip path.
+\[
+    \vect{H}^{(1)}
+    =
+    \operatorname{LayerNorm}
+    \left(
+    \operatorname{GELU}
+    \left(
+    \widetilde{\vect{H}}^{(1)}+\vect{H}^{(0)}
+    \right)
+    \right),
+\]
+\[
+    \widetilde{\vect{H}}^{(2)}
+    =
+    \operatorname{GATv2}_2(\vect{H}^{(1)},E_t,A_t),
+\]
+\[
+    \vect{H}^{(2)}
+    =
+    \operatorname{LayerNorm}
+    \left(
+    \operatorname{GELU}
+    \left(
+    \widetilde{\vect{H}}^{(2)}+\vect{H}^{(1)}
+    \right)
+    \right).
+\]
+The same graph connectivity $E_t$ is used in both layers. The node vectors change from $\vect{H}^{(0)}$ to $\vect{H}^{(1)}$ and then to $\vect{H}^{(2)}$, but the directed source--destination relations remain available as separate edge-index tensors. Thus the second GATv2 layer does not receive only $\vect{H}^{(1)}$ in isolation. It receives $\vect{H}^{(1)}$ together with the same edge index $E_t$. For a node $v$, $E_t$ tells the second layer which rows of $\vect{H}^{(1)}$ belong to the direct incoming neighbors of $v$.
+
+For a numerical example that treats GATv2 as a black box, focus on one query vehicle node $v^\star$ and use a three-dimensional toy vector. Suppose its initial node embedding is
+\[
+    \vect{h}_{v^\star}^{(0)}
+    =
+    \begin{bmatrix}
+    0.50\\
+    -0.10\\
+    0.30
+    \end{bmatrix}.
+\]
+After the first black-box GATv2 layer uses the graph connectivity and edge information, suppose it returns
+\[
+    \widetilde{\vect{h}}_{v^\star}^{(1)}
+    =
+    \operatorname{GATv2}_1(\cdot)
+    =
+    \begin{bmatrix}
+    0.20\\
+    0.40\\
+    -0.10
+    \end{bmatrix}.
+\]
+The residual connection adds the old node vector back to the GATv2 output:
+\[
+    \widetilde{\vect{h}}_{v^\star}^{(1)}
+    +
+    \vect{h}_{v^\star}^{(0)}
+    =
+    \begin{bmatrix}
+    0.70\\
+    0.30\\
+    0.20
+    \end{bmatrix}.
+\]
+Applying GELU elementwise gives approximately
+\[
+    \operatorname{GELU}
+    \left(
+    \begin{bmatrix}
+    0.70\\
+    0.30\\
+    0.20
+    \end{bmatrix}
+    \right)
+    \approx
+    \begin{bmatrix}
+    0.53\\
+    0.19\\
+    0.12
+    \end{bmatrix}.
+\]
+For this three-dimensional vector, the mean is approximately $0.28$ and the standard deviation is approximately $0.18$. With $\vect{\gamma}=\vect{1}$ and $\vect{\beta}=\vect{0}$ for readability, LayerNorm gives
+\[
+    \operatorname{LayerNorm}
+    \left(
+    \begin{bmatrix}
+    0.53\\
+    0.19\\
+    0.12
+    \end{bmatrix}
+    \right)
+    \approx
+    \begin{bmatrix}
+    1.40\\
+    -0.50\\
+    -0.89
+    \end{bmatrix}.
+\]
+This is the updated representation of the same node after the first graph-encoder layer. The real model performs the same sequence on 128-dimensional node vectors, with learned LayerNorm scale and shift parameters.
+
+In the toy network, the first GATv2 layer lets the query vehicle $v^\star$ update its representation from its directly connected graph context, such as the junction or vehicle nodes connected to it by dynamic traversal or interaction edges. The second GATv2 layer repeats the same component on the updated node vectors, so information that reached an immediate neighbor in the first layer can influence $v^\star$ in the second layer if the directed connectivity allows it. This is why a two-layer graph encoder can represent a wider local graph context than a single layer.
+
+Direction still matters. If a dynamic edge is reversed, the allowed source and destination of information flow change. The graph encoder does not invent new connectivity; it uses the directed graph supplied in the current snapshot.
+
+\subsection*{Output and Where It Goes Next}
+
+After graph encoding, each node has an embedding:
+\[
+    \vect{H}^{\mathrm{graph}}_t\in\R^{N_t\times d_h}.
+\]
+Only the vehicle rows corresponding to ETA predictions are selected:
+\[
+    \vect{Z}^{\mathrm{veh}}_t\in\R^{B_t\times d_h}.
+\]
+These query-vehicle graph embeddings go to the fusion module.
+
+\section{Route Encoder: Path Intent}
+
+\begin{figure}[t]
+    \centering
+    \resizebox{0.90\linewidth}{!}{\input{figures/fig_route_encoder.tikz}}
+    \caption{Route encoder: a sequence of remaining road-edge identifiers is converted into a fixed-dimensional route vector.}
+    \label{fig:tutorial-route-encoder}
+\end{figure}
+
+\subsection*{Role in ETA Prediction}
+
+The route encoder represents path intent. Two vehicles can be near the same junction but follow different future roads. The graph snapshot alone describes the current state; the route vector tells the model which downstream edges matter for the query vehicle.
+
+\subsection*{Input Origin, Shape, and Size}
+
+The input is the query vehicle's remaining route:
+\[
+    R_v=[e_1,\ldots,e_{L_v}].
+\]
+Each $e_i$ is a road-edge identifier. The length $L_v$ can vary across vehicles. In the reported model, the route-vector dimension is 64.
+
+\subsection*{Internal Operation with the Toy Example}
+
+For the toy example, suppose the displayed route-left record contains four road edges:
+\[
+    R_{\mathrm{display}}=
+    [A\rightarrow E,\ E\rightarrow D,\ D\rightarrow C,\ C\rightarrow B].
+\]
+The first edge, $A\rightarrow E$, is the edge currently being traversed, so it is ignored when constructing the route suffix used for future path intent. The three considered edges are therefore
+\[
+    R_{\mathrm{enc}}=
+    [E\rightarrow D,\ D\rightarrow C,\ C\rightarrow B],
+    \qquad
+    L_v=3.
+\]
+Each considered edge ID is mapped through an embedding table:
+\[
+    \vect{z}_{e_i}=\vect{E}[e_i],
+    \qquad
+    \vect{E}\in\R^{|E^{\mathrm{road}}|\times64}.
+\]
+Here $\vect{E}$ is learned during training, $|E^{\mathrm{road}}|$ is the number of persistent road edges in the dataset, $L_v$ is the number of considered route edges, and the route-embedding dimension is 64.
+
+In a four-dimensional toy embedding space, suppose the three considered edges have embeddings
+\[
+    \vect{E}[E\rightarrow D]=
+    \begin{bmatrix}
+    0.60\\
+    -0.20\\
+    0.10\\
+    0.40
+    \end{bmatrix},
+    \quad
+    \vect{E}[D\rightarrow C]=
+    \begin{bmatrix}
+    0.30\\
+    0.50\\
+    -0.20\\
+    0.10
+    \end{bmatrix},
+    \quad
+    \vect{E}[C\rightarrow B]=
+    \begin{bmatrix}
+    -0.10\\
+    0.20\\
+    0.70\\
+    0.00
+    \end{bmatrix}.
+\]
+The route vector is obtained by mean pooling the considered edge embeddings:
+\[
+    \vect{r}_v
+    =
+    \frac{1}{L_v}\sum_{i=1}^{L_v}\vect{z}_{e_i}
+    =
+    \frac{1}{3}
+    \left(
+    \begin{bmatrix}
+    0.60\\
+    -0.20\\
+    0.10\\
+    0.40
+    \end{bmatrix}
+    +
+    \begin{bmatrix}
+    0.30\\
+    0.50\\
+    -0.20\\
+    0.10
+    \end{bmatrix}
+    +
+    \begin{bmatrix}
+    -0.10\\
+    0.20\\
+    0.70\\
+    0.00
+    \end{bmatrix}
+    \right)
+    =
+    \begin{bmatrix}
+    0.27\\
+    0.17\\
+    0.20\\
+    0.17
+    \end{bmatrix}.
+\]
+The reported model uses 64-dimensional edge embeddings rather than four-dimensional toy vectors, so the same calculation produces a route vector in $\R^{64}$.
+
+\subsection*{Output and Where It Goes Next}
+
+The output is
+\[
+    \vect{R}_t\in\R^{B_t\times d_r}.
+\]
+This route vector goes to the fusion module, where it is combined with the query vehicle's graph embedding and the temporal context.
+
+\section{Temporal GRU: Recent Road-State Evolution}
+
+\begin{figure}[t]
+    \centering
+    \resizebox{\linewidth}{!}{\input{figures/fig_temporal_gru_detail.tikz}}
+    \caption{Temporal GRU detail: road-edge feature histories are summarized and pooled into one graph-level temporal context.}
+    \label{fig:tutorial-temporal-gru}
+\end{figure}
+
+\subsection*{Role in ETA Prediction}
+
+A single traffic snapshot cannot show whether a road is improving, stable, or deteriorating. A GRU summarizes ordered road-edge histories so that the model can use recent traffic evolution as context.
+
+\subsection*{Input Origin, Shape, and Size}
+
+The temporal input is built from persistent road-edge features over the previous snapshots:
+\[
+    \vect{X}^{\mathrm{temp}}\in\R^{R\times(H-1)\times4}.
+\]
+Here $R$ is the number of persistent road edges and $H-1$ is the number of historical snapshots before the last/current graph snapshot. The temporal branch uses only four dynamic road-state channels: average speed, density, demand, and occupancy.
+
+The diagram shows an input projection and an output projection. These are learned linear layers in the implementation:
+\[
+    \text{input projection: }\R^4\rightarrow\R^{128},
+    \qquad
+    \text{output projection: }\R^{128}\rightarrow\R^{128}.
+\]
+The input projection converts each four-feature road-state observation into the 128-dimensional working space used by the GRU. The output projection maps the final per-edge GRU state back into the same 128-dimensional temporal-context space before pooling over road edges.
+
+\subsection*{Internal Operation with the Toy Example}
+
+For a road edge such as $A\rightarrow E$, the model sees an ordered sequence of recent road-state vectors:
+\[
+    \vect{x}_{e,t-H+1},\ldots,\vect{x}_{e,t-1}.
+\]
+Each $\vect{x}_{e,\tau}$ is first projected from four dynamic features into 128 dimensions. The GRU then updates a hidden state step by step:
+\[
+    \vect{h}_{e,\tau}=f_{\mathrm{GRU}}(\vect{x}_{e,\tau},\vect{h}_{e,\tau-1}).
+\]
+
+\begin{figure}[t]
+    \centering
+    \resizebox{\linewidth}{!}{\input{figures/fig_background_gru_cell.tikz}}
+    \caption{Internal structure of one GRU step. The current observation and previous hidden state are used to compute gates, a candidate state, and the new hidden state.}
+    \label{fig:tutorial-gru-cell}
+\end{figure}
+
+A \textbf{hidden state} is the GRU's memory vector for one road edge. At time $\tau$, $\vect{h}_{e,\tau}$ summarizes what the GRU has retained from the road-edge observations up to that time. In the real model, this vector has size 128.
+
+A \textbf{gate} is a learned vector of values between 0 and 1. Gates control how much information is allowed to pass. A value near 0 mostly blocks a component; a value near 1 mostly allows it through. GRUs use gates so they can decide, per feature coordinate, whether to preserve older information or emphasize the current observation.
+
+The function $\tanh$ maps values into the range $(-1,1)$. In the GRU, it is used to form the candidate state. This bounded candidate vector can propose positive or negative updates to the hidden state without allowing unbounded values to accumulate over time.
+
+The main GRU gates are
+\[
+    \vect{z}_{\tau}=\sigma(\vect{W}_z\vect{x}_{\tau}+\vect{U}_z\vect{h}_{\tau-1}+\vect{b}_z),
+\]
+\[
+    \vect{r}_{\tau}=\sigma(\vect{W}_r\vect{x}_{\tau}+\vect{U}_r\vect{h}_{\tau-1}+\vect{b}_r),
+\]
+\[
+    \widetilde{\vect{h}}_{\tau}=\tanh(\vect{W}_h\vect{x}_{\tau}+\vect{U}_h(\vect{r}_{\tau}\odot\vect{h}_{\tau-1})+\vect{b}_h),
+\]
+\[
+    \vect{h}_{\tau}=(1-\vect{z}_{\tau})\odot\vect{h}_{\tau-1}+\vect{z}_{\tau}\odot\widetilde{\vect{h}}_{\tau}.
+\]
+Here $\vect{z}_{\tau}$ is the update gate, $\vect{r}_{\tau}$ is the reset gate, $\widetilde{\vect{h}}_{\tau}$ is the candidate state, and $\odot$ is elementwise multiplication.
+
+For a one-dimensional toy calculation, suppose $x_{\tau}$ is a normalized occupancy signal on road edge $A\rightarrow E$. Let $x_1=0.30$, $x_2=0.55$, and $h_0=0$. Use the illustrative scalar parameters
+\[
+    z_{\tau}=\sigma(x_{\tau}+0.5h_{\tau-1}),
+    \quad
+    r_{\tau}=\sigma(0.8x_{\tau}-0.1h_{\tau-1}),
+    \quad
+    \widetilde{h}_{\tau}=\tanh(1.2x_{\tau}+0.4r_{\tau}h_{\tau-1}).
+\]
+At the first step,
+\[
+    z_1=\sigma(0.30)\approx0.57,\qquad
+    r_1=\sigma(0.24)\approx0.56,
+\]
+\[
+    \widetilde{h}_1=\tanh(0.36)\approx0.35,
+    \qquad
+    h_1=(1-0.57)\cdot0+0.57\cdot0.35\approx0.20.
+\]
+At the second step,
+\[
+    z_2=\sigma(0.55+0.5\cdot0.20)\approx0.66,
+    \qquad
+    r_2=\sigma(0.8\cdot0.55-0.1\cdot0.20)\approx0.60,
+\]
+\[
+    \widetilde{h}_2=\tanh(1.2\cdot0.55+0.4\cdot0.60\cdot0.20)\approx0.61,
+\]
+\[
+    h_2=(1-0.66)\cdot0.20+0.66\cdot0.61\approx0.47.
+\]
+The hidden state increased because the observed occupancy increased from $0.30$ to $0.55$. In the real model, each projected input and each hidden state is 128-dimensional.
+
+The output part of the temporal branch can be read in plain language as follows:
+\begin{enumerate}
+    \item For each persistent road edge, the GRU reads that edge's recent road-state history.
+    \item The final hidden state is a summary of how that road edge has behaved recently.
+    \item LayerNorm and the output projection convert that final hidden state into a 128-dimensional road-edge temporal summary, denoted $\vect{q}_e$.
+    \item The model repeats this for all persistent road edges.
+    \item The road-edge summaries are averaged into one network-level temporal context vector, denoted $\vect{c}_t$.
+\end{enumerate}
+
+Thus, $\vect{q}_e$ summarizes one road edge's recent history, while $\vect{c}_t$ summarizes the recent temporal state of the road network as a whole.
+
+After the GRU processes the historical sequence for one road edge, the model takes the final hidden state, applies LayerNorm, and then applies the output projection:
+\[
+    \vect{q}_e
+    =
+    \operatorname{OutputProj}
+    \left(
+    \operatorname{LayerNorm}
+    \left(
+    \vect{h}_{e,t-1}
+    \right)
+    \right),
+    \qquad
+    \vect{q}_e\in\R^{128}.
+\]
+This gives one temporal summary vector for road edge $e$. The model repeats this for all persistent road edges and mean-pools the edge summaries:
+\[
+    \vect{c}_t
+    =
+    \frac{1}{R}\sum_{e=1}^{R}\vect{q}_e,
+    \qquad
+    \vect{c}_t\in\R^{128}.
+\]
+
+The GRU is not tracking the query vehicle as an individual trajectory. Vehicle nodes are transient. Road edges persist, so they provide a stable temporal axis.
+
+\subsection*{Output and Where It Goes Next}
+
+The output is a temporal context vector:
+\[
+    \vect{c}_t\in\R^{d_t}.
+\]
+In the reported configuration, $d_t=128$. This vector captures recent network-level road-state evolution: whether road speeds, density, demand, and occupancy have been stable, increasing, or decreasing over the historical window. It is a compact summary of congestion buildup or dissipation across persistent road edges. The vector is shared by the vehicles in the last/current snapshot and is combined with vehicle-specific graph and route representations during fusion.
+
+\section{Fusion: Combining Current State, Route Intent, and Time}
+
+\subsection*{Role in ETA Prediction}
+
+Fusion creates one prediction context for each query vehicle. It combines the three complementary sources of information:
+\[
+    \text{current graph context},\quad
+    \text{remaining route},\quad
+    \text{recent road-state evolution}.
+\]
+
+\subsection*{Input Origin, Shape, and Size}
+
+For each query vehicle $i$, the full-model fusion input is
+\[
+    [\vect{z}^{\mathrm{veh}}_i \Vert \vect{r}_i \Vert \vect{c}_t].
+\]
+Here $\vect{z}^{\mathrm{veh}}_i$ is the graph encoder output for vehicle $i$, $\vect{r}_i$ is the route encoder output for vehicle $i$, $\vect{c}_t$ is the temporal road-state context for the snapshot, and $\Vert$ denotes vector concatenation.
+With the reported dimensions, this has size
+\[
+    128+64+128=320.
+\]
+
+\subsection*{Internal Operation}
+
+The concatenated vector is passed through a fusion MLP:
+\[
+    \vect{u}_i
+    =
+    \mathrm{FusionMLP}
+    ([\vect{z}^{\mathrm{veh}}_i \Vert \vect{r}_i \Vert \vect{c}_t]).
+\]
+For a small numeric example, suppose the graph branch, route branch, and temporal branch produce the following toy vectors:
+\[
+    \vect{z}^{\mathrm{veh}}_i=
+    \begin{bmatrix}
+    0.22\\
+    0.19
+    \end{bmatrix},
+    \quad
+    \vect{r}_i=
+    \begin{bmatrix}
+    0.60\\
+    -0.20
+    \end{bmatrix},
+    \quad
+    \vect{c}_t=
+    \begin{bmatrix}
+    0.47\\
+    0.30
+    \end{bmatrix}.
+\]
+Concatenation gives
+\[
+    \vect{q}_i=
+    [\vect{z}^{\mathrm{veh}}_i \Vert \vect{r}_i \Vert \vect{c}_t]
+    =
+    \begin{bmatrix}
+    0.22\\
+    0.19\\
+    0.60\\
+    -0.20\\
+    0.47\\
+    0.30
+    \end{bmatrix}.
+\]
+Now apply a two-output toy fusion layer:
+\[
+    \vect{W}_f=
+    \begin{bmatrix}
+    0.40 & 0.20 & 0.50 & -0.10 & 0.30 & 0.10\\
+    -0.30 & 0.40 & 0.20 & 0.20 & 0.10 & -0.20
+    \end{bmatrix},
+    \qquad
+    \vect{b}_f=
+    \begin{bmatrix}
+    0.05\\
+    -0.05
+    \end{bmatrix}.
+\]
+The affine output is
+\[
+    \vect{W}_f\vect{q}_i+\vect{b}_f
+    =
+    \begin{bmatrix}
+    0.667\\
+    0.027
+    \end{bmatrix}.
+\]
+After GELU,
+\[
+    \vect{u}_i\approx
+    \begin{bmatrix}
+    0.50\\
+    0.01
+    \end{bmatrix}.
+\]
+In the real model, the fusion MLP maps the 320-dimensional concatenated input to a 192-dimensional fused representation.
+
+\subsection*{Output and Where It Goes Next}
+
+The output is a fused vehicle representation:
+\[
+    \vect{u}_i\in\R^{192}.
+\]
+This vector goes to the prediction head.
+
+\section{Mixture-of-Experts Prediction Head}
+
+\begin{figure}[t]
+    \centering
+    \resizebox{0.95\linewidth}{!}{\input{figures/fig_router_moe.tikz}}
+    \caption{Mixture-of-Experts prediction head. A router selects a small subset of experts and combines their scalar predictions.}
+    \label{fig:tutorial-moe}
+\end{figure}
+
+\subsection*{Role in ETA Prediction}
+
+ETA examples are heterogeneous. Some trips are short and urban, others are longer, some snapshots are dense, and others are sparse. A Mixture-of-Experts head gives the model several regression functions and lets a router choose a small subset for each input.
+
+\subsection*{Input Origin, Shape, and Size}
+
+The input is the fused vector:
+\[
+    \vect{u}_i\in\R^{192}.
+\]
+
+\subsection*{Internal Operation}
+
+The router input is the fused vehicle vector $\vect{u}_i\in\R^{192}$ from the fusion MLP. It is not the raw graph, route, or temporal input. In the implementation, the router is a learned linear layer from 192 dimensions to the number of experts:
+\[
+    g(\vect{u}_i)
+    =
+    \vect{W}_{\mathrm{router}}\vect{u}_i+\vect{b}_{\mathrm{router}},
+    \qquad
+    \vect{W}_{\mathrm{router}}\in\R^{6\times192},
+    \qquad
+    \vect{b}_{\mathrm{router}}\in\R^{6}.
+\]
+The result is one score per expert:
+\[
+    g(\vect{u}_i)\in\R^6.
+\]
+The router then converts these expert scores into expert probabilities:
+\[
+    \vect{p}_i=\operatorname{softmax}(g(\vect{u}_i)/\tau).
+\]
+The temperature $\tau$ is applied to these six expert scores before softmax. It controls how sharp or soft the router probabilities are. Dividing by a smaller $\tau$ makes the score differences larger before softmax, so the router concentrates probability on fewer experts. Dividing by a larger $\tau$ makes the score differences smaller, so the probability mass is spread more evenly. In the reported configuration, $\tau=1.2$.
+
+For example, suppose the router scores for three toy experts are
+\[
+    g(\vect{u}_i)=
+    \begin{bmatrix}
+    1.2\\
+    0.4\\
+    -0.1
+    \end{bmatrix}.
+\]
+With $\tau=1$, the softmax probabilities are approximately
+\[
+    \operatorname{softmax}
+    \left(
+    \begin{bmatrix}
+    1.2\\
+    0.4\\
+    -0.1
+    \end{bmatrix}
+    \right)
+    \approx
+    \begin{bmatrix}
+    0.58\\
+    0.26\\
+    0.16
+    \end{bmatrix}.
+\]
+With a lower temperature, for example $\tau=0.5$, the scores are divided by $0.5$ and the distribution becomes sharper:
+\[
+    \operatorname{softmax}
+    \left(
+    \begin{bmatrix}
+    2.4\\
+    0.8\\
+    -0.2
+    \end{bmatrix}
+    \right)
+    \approx
+    \begin{bmatrix}
+    0.78\\
+    0.16\\
+    0.06
+    \end{bmatrix}.
+\]
+With a higher temperature, for example $\tau=2$, the distribution becomes softer:
+\[
+    \operatorname{softmax}
+    \left(
+    \begin{bmatrix}
+    0.6\\
+    0.2\\
+    -0.05
+    \end{bmatrix}
+    \right)
+    \approx
+    \begin{bmatrix}
+    0.46\\
+    0.31\\
+    0.23
+    \end{bmatrix}.
+\]
+Thus, temperature controls the router's selectiveness before the top-$k$ step.
+
+Top-$k$ routing selects the highest-scoring experts. If $k=2$, the prediction is
+\[
+    \hat{z}_i
+    =
+    \sum_{m\in \operatorname{TopK}(i)}
+    \widetilde{p}_{i,m} f_m(\vect{u}_i).
+\]
+Here $g(\vect{u}_i)$ is the router score vector, $\tau$ is the softmax temperature, $f_m$ is expert $m$, and $\widetilde{p}_{i,m}$ is the selected expert weight after renormalization.
+
+\paragraph{Expert Architecture.}
+Each expert is a small residual MLP that receives the same fused vector $\vect{u}_i\in\R^{192}$ and produces one scalar prediction. In the implementation, expert $m$ has the structure
+\[
+\begin{aligned}
+    \R^{192}
+    &\rightarrow
+    \text{Linear}(192,192)
+    \rightarrow
+    \operatorname{GELU}
+    \rightarrow
+    \text{Dropout} \\
+    &\rightarrow
+    \text{Linear}(192,192)
+    \rightarrow
+    \operatorname{GELU}
+    \rightarrow
+    \text{Dropout}
+    \rightarrow
+    \text{Add residual}
+    \rightarrow
+    \text{Linear}(192,1).
+\end{aligned}
+\]
+The residual addition adds the original fused vector back before the final scalar output layer.
+
+The experts have the same architecture, but they do not share weights. Expert 0, Expert 1, and the other experts each have their own learned MLP parameters. This means that the same fused input vector can produce different scalar outputs from different experts. During training, the router learns which experts to use more strongly for different examples, and the selected experts receive the corresponding gradient updates. As a result, certain experts can become better suited to certain conditions represented in the fused vector, such as short versus long remaining trips, dense versus sparse traffic snapshots, or different route/temporal contexts. These roles are not manually assigned in advance; they emerge from the routing-and-training process.
+
+All experts receive the same type of input, namely the fused vehicle vector in $\R^{192}$. However, each training example is not necessarily evaluated by every expert. The router selects the top-$k$ experts for that example; in the reported model, $k=2$. Only the selected experts contribute to that example's prediction and receive the strongest training signal from it. Over many batches, this means experts are trained on different routed subsets of examples, even though the input format is the same for all experts.
+
+\textbf{Dropout} is a regularization operation used during training. It randomly sets some activation coordinates to zero, which prevents the expert from relying too strongly on a small set of hidden features. In the reported model, the dropout probability is 0.1. During evaluation, dropout is disabled and the full vector is used.
+
+For example, suppose a hidden vector is
+\[
+    \begin{bmatrix}
+    0.20\\
+    -0.10\\
+    0.50\\
+    0.30
+    \end{bmatrix}.
+\]
+With dropout during training, one possible random mask might remove the second and fourth coordinates:
+\[
+    \begin{bmatrix}
+    0.20\\
+    0\\
+    0.50\\
+    0
+    \end{bmatrix}.
+\]
+Modern implementations use scaling during training so that the expected activation magnitude remains comparable between training and evaluation. The exact coordinates dropped change randomly from step to step.
+
+\begin{figure}[t]
+    \centering
+    \resizebox{\linewidth}{!}{%
+    \begin{tikzpicture}[
+        font=\sffamily,
+        >=Latex,
+        box/.style={draw, rounded corners=2pt, line width=0.6pt, align=center, inner sep=5pt, fill=black!2, minimum height=10mm},
+        op/.style={box, fill=blue!7},
+        add/.style={box, fill=green!8},
+        expertout/.style={box, fill=orange!14},
+        flow/.style={-{Latex[length=2.2mm]}, thick, blue!65!black},
+        skip/.style={-{Latex[length=2mm]}, dashed, line width=0.7pt, gray!75!black}
+    ]
+        \node[box, minimum width=28mm] (inp) at (0,0)
+        {Fused vector\\$\vect{u}_i\in\R^{192}$};
+        \node[op, minimum width=28mm] (fc1) at (3.2,0)
+        {Linear\\$192\rightarrow192$};
+        \node[op, minimum width=20mm] (gelu1) at (5.8,0)
+        {GELU};
+        \node[op, minimum width=22mm] (drop1) at (8.1,0)
+        {Dropout};
+        \node[op, minimum width=28mm] (fc2) at (11.0,0)
+        {Linear\\$192\rightarrow192$};
+        \node[op, minimum width=20mm] (gelu2) at (13.6,0)
+        {GELU};
+        \node[op, minimum width=22mm] (drop2) at (15.9,0)
+        {Dropout};
+        \node[add, minimum width=24mm] (res) at (18.7,0)
+        {Add\\$\vect{u}_i$};
+        \node[expertout, minimum width=28mm] (eta) at (21.8,0)
+        {Expert output\\scalar};
+
+        \draw[flow] (inp) -- (fc1);
+        \draw[flow] (fc1) -- (gelu1);
+        \draw[flow] (gelu1) -- (drop1);
+        \draw[flow] (drop1) -- (fc2);
+        \draw[flow] (fc2) -- (gelu2);
+        \draw[flow] (gelu2) -- (drop2);
+        \draw[flow] (drop2) -- (res);
+        \draw[flow] (res) -- (eta);
+        \draw[skip] (inp.north) .. controls +(7,1.1) and +(-7,1.1) ..
+        node[above, font=\scriptsize] {residual skip} (res.north);
+    \end{tikzpicture}
+    }
+    \caption{Internal architecture of one MoE expert. Each selected expert maps the fused 192-dimensional vehicle vector to one scalar prediction.}
+    \label{fig:tutorial-moe-expert}
+\end{figure}
+
+For a toy two-dimensional expert, suppose
+\[
+    \vect{u}_i=
+    \begin{bmatrix}
+    0.50\\
+    0.01
+    \end{bmatrix}.
+\]
+Assume the first linear layer plus GELU produces
+\[
+    \vect{a}_1\approx
+    \begin{bmatrix}
+    0.15\\
+    -0.02
+    \end{bmatrix},
+\]
+and the second linear layer plus GELU produces
+\[
+    \vect{a}_2\approx
+    \begin{bmatrix}
+    0.05\\
+    0.00
+    \end{bmatrix}.
+\]
+The residual expert state is
+\[
+    \vect{a}_2+\vect{u}_i
+    \approx
+    \begin{bmatrix}
+    0.55\\
+    0.01
+    \end{bmatrix}.
+\]
+If the final scalar layer for this toy expert is
+\[
+    f_m(\vect{u}_i)=100\cdot0.55+50\cdot0.01+80,
+\]
+then the expert output is approximately
+\[
+    f_m(\vect{u}_i)=135.5.
+\]
+This number is shown in seconds only for readability. In the actual model, each expert outputs the normalized target value, which is transformed back to seconds after prediction.
+
+Continuing the $\tau=1$ toy example above, the router probabilities are approximately
+\[
+    [0.58,\ 0.26,\ 0.16].
+\]
+With top-$k=2$, experts 0 and 1 are selected. Their probabilities are renormalized over the selected set:
+\[
+    \widetilde{p}_{i,0}
+    =
+    \frac{0.58}{0.58+0.26}
+    \approx0.69,
+\]
+\[
+    \widetilde{p}_{i,1}
+    =
+    \frac{0.26}{0.58+0.26}
+    \approx0.31.
+\]
+If the two selected experts output ETA estimates of 120 and 180 seconds in this toy example, the combined prediction is
+\[
+    \hat{y}_i=0.69\cdot120+0.31\cdot180=138.6\ \mathrm{seconds}.
+\]
+The reported DSTRA-GNN head uses six experts and top-$k=2$. In the implementation, experts operate on the fused vector and output the model's normalized target value; the value is later transformed back to seconds for reporting.
+
+\subsection*{Output and Where It Goes Next}
+
+The output is one normalized log-space ETA prediction per query vehicle:
+\[
+    \hat{z}_i\in\R.
+\]
+It is transformed back to seconds for evaluation and reporting. Expert identity should not be treated as a human-interpretable category unless a separate analysis supports that interpretation.
+
+\section{End-to-End Walkthrough}
+
+The full model can now be read from left to right:
+
+\begin{enumerate}
+    \item Build the current graph snapshot with junctions, road edges, active vehicles, traversal edges, and interaction edges.
+    \item Use the graph encoder to produce node embeddings.
+    \item Select the query vehicle embedding.
+    \item Encode the query vehicle's remaining route as a route vector.
+    \item Process recent road-edge histories through the GRU to obtain temporal context.
+    \item Concatenate graph, route, and temporal vectors.
+    \item Use the fusion MLP to produce a fused vehicle representation.
+    \item Use the prediction head to produce ETA.
+\end{enumerate}
+
+In the toy network, the query vehicle starts on $A\rightarrow E$ and follows $A\rightarrow E\rightarrow D$. The graph branch describes its current traffic context, the route branch says that $E\rightarrow D$ is the relevant downstream segment, and the temporal branch summarizes recent conditions on persistent road edges. The prediction head combines these signals to estimate the remaining travel time.
+
+\subsection*{What Each Component Contributes}
+
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Component} & \textbf{Question Answered} & \textbf{Contribution to ETA} \\
+\midrule
+Embeddings & How are raw items represented as vectors? & learned vector representation \\
+GAT/GATv2 & Which neighbors matter more? & learned message weighting \\
+Graph encoder & What is the current graph state? & spatial and topological context \\
+Route encoder & Where will this vehicle go? & route awareness \\
+Temporal GRU & How has traffic changed recently? & temporal context \\
+Fusion MLP & How should signals interact? & joint prediction context \\
+MoE head & Which regression behavior fits this input? & flexible ETA prediction \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Model Training}
+
+The previous sections described the model architecture: graph encoder, route encoder, temporal GRU, fusion module, and Mixture-of-Experts prediction head. Those sections explain the shape of the computation. Training explains how the model learns the numerical values inside that computation.
+
+Before training, the model has the right structure but its parameters are not useful yet. The weight matrices, biases, route-embedding table, GRU gates, router, and expert networks start from random or generic initial values. Training repeatedly shows the model examples with known answers, measures how wrong the predictions are, and adjusts the parameters so that future predictions become better.
+
+The goal is not for the model to memorize one trip. The goal is to learn reusable patterns such as how current vehicle speed, road occupancy, route length left, downstream topology, and recent traffic evolution relate to remaining travel time. A trained model should make good ETA predictions for later examples that were not used to update the parameters.
+
+\subsection*{Main Training Symbols}
+
+This section uses the following symbols.
+
+\begin{center}
+\begin{tabular}{@{}lp{0.72\linewidth}@{}}
+\toprule
+\textbf{Symbol} & \textbf{Meaning} \\
+\midrule
+$\theta$ & A generic trainable parameter. It may be one scalar weight inside any part of the model. \\
+$t$ & The current snapshot time for an ETA query. \\
+$i$ & Index of one vehicle prediction inside a batch. \\
+$B$ & Number of labeled vehicle predictions in the batch. \\
+$T_i^{\mathrm{arr}}$ & True arrival time of vehicle $i$. \\
+$y_i(t)$ & Raw remaining ETA target in seconds for vehicle $i$ at time $t$. \\
+$z_i$ & Normalized log-space version of the target used during training. \\
+$\hat{z}_i$ & Model prediction in the same normalized log space. \\
+$\hat{y}_i$ & Model prediction after converting back to seconds. \\
+$\mathcal{L}$ & Loss value, meaning the numerical training objective that should become smaller. \\
+$g_t$ & Gradient of the loss with respect to a parameter at optimizer step $t$. \\
+$\alpha$ & Learning rate, which controls the size of each parameter update. \\
+$\lambda$ & Weight-decay or regularization strength. \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection*{What One Training Example Contains}
+
+Each training example is a graph window ending at a last/current snapshot. The model receives several inputs at once:
+
+\begin{itemize}
+    \item the graph structure of the current snapshot,
+    \item node features for junction and vehicle nodes,
+    \item road-edge attributes,
+    \item the remaining route suffix for each labeled vehicle,
+    \item temporal road-edge histories from the preceding snapshots.
+\end{itemize}
+
+The output is one ETA prediction for every labeled vehicle node in the current snapshot. If a batch contains $B$ labeled vehicles, the model produces $B$ predictions:
+\[
+    \hat{z}_1,\hat{z}_2,\ldots,\hat{z}_B.
+\]
+Each prediction has a corresponding known target:
+\[
+    z_1,z_2,\ldots,z_B.
+\]
+Training is the process of making the predicted values $\hat{z}_i$ closer to the target values $z_i$.
+
+\subsection*{Why the Target Is Transformed}
+
+The raw target is ETA in seconds:
+\[
+    y_i(t)=T_i^{\mathrm{arr}}-t.
+\]
+This equation says: remaining travel time equals true arrival time minus the current observation time. For example, if a taxi is observed at 08:10:00 and arrives at 08:15:00, then $y_i(t)=300$ seconds.
+
+The model does not train directly on raw seconds. Instead, the target is transformed into normalized log space:
+\[
+    z_i=\frac{\log(1+y_i)-\mu_{\log}}{\sigma_{\log}}.
+\]
+Here $\mu_{\log}$ is the mean of $\log(1+y)$ over the training split, and $\sigma_{\log}$ is its standard deviation. The term $\log(1+y_i)$ reduces the numerical gap between short and long trips. The added $1$ prevents taking the logarithm of zero. The normalization then centers the targets around zero and scales them to a more convenient range for neural-network training.
+
+For example, if $y_i=300$ seconds, $\mu_{\log}=5.5$, and $\sigma_{\log}=0.7$, then
+\[
+    z_i=\frac{\log(301)-5.5}{0.7}\approx0.30.
+\]
+The model therefore tries to predict about $0.30$ in normalized log space for this example, not $300$ directly.
+
+\subsection*{Forward Pass: Making a Prediction}
+
+A forward pass means running the input through the model once. For DSTRA-GNN, one forward pass has the following high-level flow:
+
+\begin{enumerate}
+    \item The graph encoder converts the current graph snapshot into node embeddings.
+    \item Vehicle selection keeps only the embeddings of labeled vehicle nodes.
+    \item The route encoder converts each remaining route suffix into a route vector.
+    \item The temporal GRU summarizes recent road-edge histories.
+    \item The fusion module combines vehicle, route, and temporal information.
+    \item The Mixture-of-Experts head predicts $\hat{z}_i$ for each labeled vehicle.
+\end{enumerate}
+
+At this point the model has made predictions, but it has not learned from its mistakes yet. Learning begins when the predictions are compared with the targets.
+
+\subsection*{Loss: Measuring How Wrong the Predictions Are}
+
+The main regression loss is mean absolute error in normalized log space:
+\[
+    \mathcal{L}_{\mathrm{reg}}=
+    \frac{1}{B}\sum_{i=1}^{B}|\hat{z}_i-z_i|.
+\]
+This equation can be read in words as follows. For every labeled vehicle $i$ in the batch, compute the absolute difference between the model prediction $\hat{z}_i$ and the target $z_i$. Add these errors over all $B$ labeled vehicles, then divide by $B$ to get the average error.
+
+If a batch has three vehicles with errors $0.10$, $0.20$, and $0.05$, then
+\[
+    \mathcal{L}_{\mathrm{reg}}
+    =
+    \frac{0.10+0.20+0.05}{3}
+    \approx0.117.
+\]
+A smaller loss means the predictions are closer to the targets.
+
+Because the prediction head is a sparse Mixture-of-Experts, the training objective also includes router regularization terms:
+\[
+    \mathcal{L}
+    =
+    \mathcal{L}_{\mathrm{reg}}
+    +
+    \lambda_{\mathrm{lb}}\mathcal{L}_{\mathrm{lb}}
+    +
+    \lambda_{\mathrm{ent}}\mathcal{L}_{\mathrm{ent}}.
+\]
+The first term, $\mathcal{L}_{\mathrm{reg}}$, is the ETA prediction error. The second term, $\mathcal{L}_{\mathrm{lb}}$, is a load-balancing loss that discourages the router from sending almost everything to the same expert. The third term, $\mathcal{L}_{\mathrm{ent}}$, is a small entropy-style regularization term that shapes the routing distribution. The constants $\lambda_{\mathrm{lb}}$ and $\lambda_{\mathrm{ent}}$ control how strongly these two router terms affect the total loss. In the reported configuration, $\lambda_{\mathrm{lb}}=0.05$ and $\lambda_{\mathrm{ent}}=0.002$.
+
+\subsection*{Backward Pass: Learning Which Parameters Caused the Error}
+
+After the loss is computed, the model performs a backward pass. The backward pass uses backpropagation to compute gradients. A gradient tells us how changing a parameter would change the loss.
+
+For one generic parameter $\theta$, the gradient is written as
+\[
+    g_t=\nabla_{\theta}\mathcal{L}_t.
+\]
+This means: at optimizer step $t$, compute the derivative of the current loss $\mathcal{L}_t$ with respect to the parameter $\theta$. If $g_t$ is positive, increasing $\theta$ would increase the loss, so the optimizer usually decreases $\theta$. If $g_t$ is negative, increasing $\theta$ would decrease the loss, so the optimizer usually increases $\theta$.
+
+In an end-to-end model, this happens across all components that contributed to the prediction. The graph encoder, route encoder, GRU, fusion module, router, and selected experts all receive training signals through the same loss. This is what ``end-to-end training'' means in this tutorial.
+
+\subsection*{Optimizer Step: Turning Gradients into Parameter Updates}
+
+Backpropagation computes gradients, but it does not decide the final parameter update. The optimizer makes that decision. The simplest optimizer is stochastic gradient descent (SGD):
+\[
+    \theta_t=\theta_{t-1}-\alpha g_t.
+\]
+Here $\theta_{t-1}$ is the parameter before the update, $\theta_t$ is the parameter after the update, $g_t$ is the gradient, and $\alpha$ is the learning rate. A larger learning rate makes bigger steps. A smaller learning rate makes more cautious steps.
+
+SGD is useful for understanding the idea, but it treats every parameter with the same step-size rule. DSTRA-GNN has many parameter groups with different gradient behavior: graph-attention weights, route embeddings, GRU gates, fusion weights, router weights, and expert weights. A single raw SGD step can be too large for some parts and too small for others.
+
+\subsection*{Adam: Adaptive Gradient Updates}
+
+Adam is an adaptive optimizer. It keeps two moving averages for each parameter. The first moving average tracks the recent gradient direction:
+\[
+    m_t=\beta_1m_{t-1}+(1-\beta_1)g_t.
+\]
+The second moving average tracks the recent squared gradient:
+\[
+    v_t=\beta_2v_{t-1}+(1-\beta_2)g_t^2.
+\]
+The symbols mean:
+\begin{itemize}
+    \item $m_t$ is the first moment estimate, often understood as momentum.
+    \item $v_t$ is the second moment estimate, which measures recent gradient scale.
+    \item $\beta_1$ controls how much past gradient direction is remembered.
+    \item $\beta_2$ controls how much past squared-gradient scale is remembered.
+    \item $g_t^2$ means the gradient is squared element by element.
+\end{itemize}
+
+Because $m_t$ and $v_t$ start at zero, Adam corrects their early-step bias:
+\[
+    \hat{m}_t=\frac{m_t}{1-\beta_1^t},
+    \qquad
+    \hat{v}_t=\frac{v_t}{1-\beta_2^t}.
+\]
+The hats in $\hat{m}_t$ and $\hat{v}_t$ mean ``bias-corrected''. Adam then updates the parameter as
+\[
+    \theta_t
+    =
+    \theta_{t-1}
+    -
+    \alpha
+    \frac{\hat{m}_t}{\sqrt{\hat{v}_t}+\epsilon}.
+\]
+The small constant $\epsilon$ prevents division by zero.
+
+The intuition is that Adam divides the update by a recent estimate of gradient size. Parameters with large, noisy gradients get moderated updates. Parameters with smaller gradients can still move enough to learn. This is why Adam is widely used for deep models with many interacting modules.
+
+\subsection*{AdamW: Adam with Decoupled Weight Decay}
+
+Weight decay is a form of regularization. It gently pulls parameters toward zero so that the model does not rely on unnecessarily large weights. Large weights are not always bad, but uncontrolled weight growth can make a model less stable and more prone to overfitting.
+
+Classical L2 regularization adds a penalty to the loss:
+\[
+    \mathcal{L}_{\mathrm{L2}}
+    =
+    \mathcal{L}
+    +
+    \frac{\lambda}{2}\lVert\theta\rVert_2^2.
+\]
+This changes the gradient to
+\[
+    g_t+\lambda\theta_{t-1}.
+\]
+For plain SGD, this behaves like weight decay. For Adam, however, the added L2 term becomes part of Adam's moving averages and adaptive scaling. That means the effective strength of regularization can depend on the parameter's recent gradient history.
+
+AdamW separates the two ideas. The Adam part handles the gradient-based learning step. The weight-decay part directly shrinks the parameter:
+\[
+    \theta_t
+    =
+    \theta_{t-1}
+    -
+    \alpha
+    \frac{\hat{m}_t}{\sqrt{\hat{v}_t}+\epsilon}
+    -
+    \alpha\lambda\theta_{t-1}.
+\]
+The last term, $\alpha\lambda\theta_{t-1}$, is the direct weight-decay term. Because it is not mixed into the Adam moment estimates, the meaning of the weight-decay coefficient $\lambda$ is cleaner and more predictable.
+
+This is why the reported DSTRA-GNN configuration uses AdamW with learning rate $10^{-3}$ and weight decay $10^{-2}$. Adam helps the different model components train together despite different gradient scales. AdamW adds regularization in a way that is easier to interpret than classical Adam with L2 regularization.
+
+\subsection*{Small AdamW Numerical Example}
+
+Consider one scalar parameter with value
+\[
+    \theta_0=0.50.
+\]
+Suppose the current gradient is
+\[
+    g_1=0.10,
+\]
+the learning rate is $\alpha=10^{-3}$, $\beta_1=0.9$, $\beta_2=0.999$, and $\epsilon$ is ignored only to keep the arithmetic readable.
+
+At the first Adam step, the moving averages are
+\[
+    m_1=0.9\cdot0+0.1\cdot0.10=0.01,
+\]
+\[
+    v_1=0.999\cdot0+0.001\cdot0.10^2=0.00001.
+\]
+After bias correction,
+\[
+    \hat{m}_1=\frac{0.01}{1-0.9}=0.10,
+    \qquad
+    \hat{v}_1=\frac{0.00001}{1-0.999}=0.01.
+\]
+The adaptive Adam step is
+\[
+    0.001\cdot\frac{0.10}{\sqrt{0.01}}
+    =
+    0.001.
+\]
+Without weight decay, the parameter would become
+\[
+    \theta_1=0.50-0.001=0.499.
+\]
+
+Now add AdamW weight decay with $\lambda=10^{-2}$. The direct shrinkage term is
+\[
+    \alpha\lambda\theta_0
+    =
+    0.001\cdot0.01\cdot0.50
+    =
+    0.000005.
+\]
+The AdamW update is therefore
+\[
+    \theta_1
+    =
+    0.50-0.001-0.000005
+    =
+    0.498995.
+\]
+The difference is small in one step, but training uses many steps. Over time, the direct decay discourages unnecessarily large parameters while Adam continues to adapt the gradient-based learning step.
+
+\subsection*{Training Loop in Words}
+
+One training epoch means one pass over the training data. A simplified training loop is:
+
+\begin{enumerate}
+    \item Load a batch of graph-window examples.
+    \item Run a forward pass to obtain normalized log-space predictions $\hat{z}_i$.
+    \item Compare predictions with targets $z_i$ and compute the total loss $\mathcal{L}$.
+    \item Run backpropagation to compute gradients for trainable parameters.
+    \item Clip gradients if their norm is too large, improving numerical stability.
+    \item Use AdamW to update the parameters.
+    \item Repeat for many batches and epochs.
+\end{enumerate}
+
+The learning rate is not kept perfectly constant throughout training. The reported setup uses a short linear warmup, where the learning rate starts small and increases to the target value. Warmup reduces the chance of unstable large updates at the beginning, when the model is still poorly calibrated. After warmup, cosine decay gradually lowers the learning rate, allowing large learning steps early and finer adjustments later.
+
+\subsection*{Validation, Early Stopping, and Evaluation}
+
+Training loss measures how well the model fits batches from the training split. That is not enough. The model must also work on data it did not train on. This is why the validation split is used during training.
+
+After each epoch, the model is evaluated on validation data. The validation metric is MAE in seconds, not normalized log-space loss. If validation performance stops improving for many epochs, early stopping ends training. This helps avoid wasting computation and reduces the risk of overfitting.
+
+During evaluation, predictions are converted back from normalized log space to seconds:
+\[
+    \hat{y}_i=\exp(\hat{z}_i\sigma_{\log}+\mu_{\log})-1.
+\]
+Here $\hat{y}_i$ is the predicted ETA in seconds. Metrics are then reported in the original ETA unit using MAE and RMSE, with MAPE as supporting context. This is why the model trains in normalized log space but the thesis reports performance in seconds.
+
+\section{Common Misunderstandings}
+
+\paragraph{Does attention explain causality?}
+No. Attention weights show learned contributions inside a layer. They are not, by themselves, causal evidence that one road or vehicle caused the ETA.
+
+\paragraph{Does the GRU forecast future traffic?}
+Not directly. It summarizes recent road-edge histories. The ETA prediction head can use that summary, but the GRU branch is not a standalone traffic forecaster.
+
+\paragraph{Does the model infer the route?}
+No. The route is supplied after dataset preparation. SUMO provides routes directly, while Porto-G reconstructs them offline from trajectories. The model consumes the resulting remaining-route suffix.
+
+\paragraph{Why not only use shortest path?}
+Shortest path gives a route under a cost model. ETA prediction estimates how long the vehicle will actually take under current and recent traffic conditions.
+
+\paragraph{Why use route encoding if the graph already has roads?}
+The graph contains many roads. The route encoder identifies which road sequence is relevant to this specific query vehicle.
+
+\section{Summary}
+
+DSTRA-GNN can be understood as a layered representation model for ETA prediction. The graph encoder captures the current spatial-topological traffic state. The route encoder captures path intent. The temporal GRU captures recent road-edge evolution. Fusion combines these representations, and the prediction head estimates the query vehicle's remaining travel time. The final model is therefore not just a neural regressor; it is a structured ETA model whose components correspond to the main sources of information needed for route-aware dynamic ETA prediction.
+
+\end{document}
